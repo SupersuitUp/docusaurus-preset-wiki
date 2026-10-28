@@ -100,6 +100,18 @@ import ChangelogWidget from '@theme/ChangelogWidget';
 The middleware's order is load-bearing and lives in the package: training crawlers get 403
 first, then the share layer answers `/s/mint` and `/s/<sig>/<route>`, then the gate refuses.
 
+**Superlinks: one article for one person (1.21.0).** On a gated wiki, `wiki share <route> --to
+"<name>"` asks the edge for a link made for that person: `/s/<rid>.<parent>.<f><exp>.<sig>/<route>`,
+signed over the route, an opaque id, the link it was forwarded from, the forward setting and an
+optional expiry. The reader gets the same one-article view as `/s/<sig>/<route>`, and the read event
+names the link (`reader: "link:<rid>"`, `link: { rid }`), never a person. **The name goes to the
+reads sink once**, in a `mint` event (`link: { rid, label }`), so it never rides in a link someone
+could forward. `superlinks.shut` in `wiki.config.json` lists ids that no longer open; a shut id
+shuts every link forwarded from it, and a shut or expired link answers 410 with nothing of the page.
+The mint is refused on an open wiki (anyone there reads as authorized, so anyone could write a name
+into the reads) and `--to` never falls back to the whole-wiki key link. Existing `/s/<sig>` links
+keep opening, read as anonymous.
+
 **The gate is declared in `wiki.config.json`, and the middleware reads it.** The template's
 `middleware.ts` is two lines plus the matcher literal, and changing the gate is a config edit:
 
@@ -141,6 +153,19 @@ served without sign-in, for a wiki whose `/skills/` is a docs reference. One com
 wiki gate set --type freedom-account --pass-secret "<the portal's value>"   # writes gate.type, sets the env, drops WIKI_PASSWORD, redeploys, checks live
 wiki gate status                          # on an account wiki: no password needed, the key is read from the project
 wiki gate link /some/page                 # the hourly ?k= link an operator gets
+```
+
+**Act mode: public to read, sign in to share.** `"gate": { "type": "freedom-account", "mode": "act" }`
+serves every page to anyone with no door, and asks for a Supersuit sign-in only when a reader ACTS,
+which today means minting a share link or superlink from the copy-link button (the
+[superlink standard](https://hypercontext.wiki/standards/superlink/v1): reading never needs sign-in,
+acting does). A mint with no grant goes to `signInUrl` and returns to the page with `?act=share`,
+where the button finishes the share and shows the link; a superlink minted then records the
+signed-in reader as its maker. `allowEnv` and `shareAdminsEnv` still limit who may mint, never who
+may read. The default `mode` is `read`, the door over every page.
+
+```json
+"gate": { "type": "freedom-account", "mode": "act" }
 ```
 
 `pnpm share` on an account wiki unlocks with `WIKI_KEY` (the hourly key; the Freedom plugin's

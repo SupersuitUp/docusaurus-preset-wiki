@@ -142,7 +142,7 @@ test('the key secret defaults to the pass secret when none is given', async () =
 
 test('machine paths and unfurl bots pass; training crawlers never reach the door', async () => {
   const mw = gated();
-  for (const p of ['/skills/x/SKILL.md', '/llms.txt', '/llms-full.txt', '/audio/a.mp3', '/generators/g/GENERATE.md'])
+  for (const p of ['/skills/x/SKILL.md', '/audio/a.mp3', '/generators/g/GENERATE.md'])
     assert.equal(await mw(req(`https://t.wiki${p}`)), undefined, p);
   assert.equal(await mw(req('https://t.wiki/concepts/x', { ua: 'Slackbot-LinkExpanding 1.0' })), undefined, 'unfurl bot');
   assert.equal((await mw(req('https://t.wiki/concepts/x', { ua: 'GPTBot/1.0' })))?.status, 403);
@@ -151,6 +151,52 @@ test('machine paths and unfurl bots pass; training crawlers never reach the door
 test('a key on a machine path serves the file in one request, no 303, no cookie (freedom#137)', async () => {
   const res = await gated()(req(`https://t.wiki/skills/x/SKILL.md?k=${await hourKey(SECRET, Date.now())}`));
   assert.equal(res, undefined);
+});
+
+// THE BULK EXPORTS (supersuit-wiki#15). llms.txt, llms-full.txt and search-index.json carry the
+// text of every gated page in one file, so serving them open published the whole wiki to anyone
+// with curl. They are behind the same credentials the pages take, answered in one request.
+const EXPORTS = ['/llms.txt', '/llms-full.txt', '/search-index.json'];
+const keyReq = (url: string, headers: Record<string, string>) => new Request(url, { headers: { 'user-agent': 'node', ...headers } });
+
+test('the bulk exports refuse a stranger with a plain 401, even where openPaths names them', async () => {
+  // The second gate is the Supersuit Wiki's own openPaths, which names llms and every .json.
+  for (const mw of [gated(), gated({ openPaths: /^\/(llms\.txt|llms-full\.txt)$|\.(?:md|txt|json)$/i })]) {
+    for (const p of EXPORTS) {
+      const res = await mw(req(`https://t.wiki${p}`));
+      assert.equal(res?.status, 401, p);
+      assert.match(res!.headers.get('content-type') ?? '', /text\/plain/, `${p}: a program gets text, not the door`);
+      assert.match(res!.headers.get('www-authenticate') ?? '', /^Bearer/, p);
+      assert.equal(res!.headers.get('location'), null, `${p}: never a redirect`);
+    }
+  }
+});
+
+test('the hourly key opens an export in one request, as ?k= or a Bearer header, with no 303', async () => {
+  const mw = gated();
+  const bare = await hourKey(SECRET, Date.now());
+  const named = await namedHourKey(SECRET, Date.now(), 'uid1');
+  assert.equal(await mw(req(`https://t.wiki/llms-full.txt?k=${bare}`)), undefined, 'bare key in the query');
+  assert.equal(await mw(keyReq('https://t.wiki/llms-full.txt', { authorization: `Bearer ${named}` })), undefined, 'named key as a header');
+  assert.equal(await mw(keyReq('https://t.wiki/llms.txt', { authorization: `Bearer ${bare}` })), undefined, 'bare key as a header');
+  assert.equal((await mw(keyReq('https://t.wiki/llms-full.txt', { authorization: `Bearer ${'0'.repeat(32)}` })))?.status, 401, 'a wrong key');
+  assert.equal((await mw(req(`https://t.wiki/llms-full.txt?k=${await hourKey('other', Date.now())}`)))?.status, 401, 'a foreign key');
+});
+
+test('a signed-in reader reads the exports with the grant they already hold (the search box)', async () => {
+  const mw = gated();
+  const cookie = `fw_gate=${await grantCookieValue(SECRET, 'abc', Math.floor(Date.now() / 1000) + 3600)}`;
+  assert.equal(await mw(req('https://t.wiki/search-index.json', { cookie })), undefined);
+  const pass = await mintPass(SECRET, 'abc', Math.floor(Date.now() / 1000) + 300);
+  assert.equal(await mw(req(`https://t.wiki/llms-full.txt?pass=${pass}`)), undefined, 'a pass opens it without a 303');
+});
+
+test('an allowlist binds the exports too, and act mode leaves them open with its pages', async () => {
+  const bare = await hourKey(SECRET, Date.now());
+  assert.equal((await gated({ allow: ['gary'] })(req(`https://t.wiki/llms-full.txt?k=${bare}`)))?.status, 403, 'a bare key names nobody on the list');
+  const named = await namedHourKey(SECRET, Date.now(), 'gary');
+  assert.equal(await gated({ allow: ['gary'] })(req(`https://t.wiki/llms-full.txt?k=${named}`)), undefined, 'a listed account');
+  for (const p of EXPORTS) assert.equal(await gated({ mode: 'act' })(req(`https://t.wiki${p}`)), undefined, `act: ${p}`);
 });
 
 test('openPaths replaces the machine-path default, so a wiki whose /skills/ is docs can keep it gated', async () => {
@@ -325,4 +371,74 @@ test('an empty door body draws no line at all, so a door can be one sentence and
   assert.doesNotMatch(door, /<p>\s*<\/p>/, 'no empty paragraph where the line was');
   assert.doesNotMatch(door, /invited with/, 'the default line does not come back');
   assert.match(door, /class="button"[^>]*>Sign in</);
+});
+
+// ACT MODE (Gary, 2026-10-27): the wiki is public to READ; signing in is only to ACT, which today
+// means minting a share or superlink. Standard: https://hypercontext.wiki/standards/superlink/v1
+const actMw = (fetchImpl?: typeof fetch) => createMiddleware({
+  gate: createFreedomAccountGate({ signInUrl: SIGN_IN, secret: SECRET, mode: 'act' }), secret: SECRET,
+  ...(fetchImpl ? { fetch: fetchImpl, analytics: { secret: SECRET } } : { analytics: false }),
+});
+const grantFor = async (uid: string) => `fw_gate=${await grantCookieValue(SECRET, uid, Math.floor(Date.now() / 1000) + 600)}`;
+
+test('act mode (a): a page is readable with no cookie, no door, no knock', async () => {
+  assert.equal(await actMw()(req('https://t.wiki/concepts/x')), undefined);
+  assert.equal(await actMw()(req('https://t.wiki/')), undefined);
+});
+
+test('act mode (b): minting with no grant goes to sign-in, returning to the page', async () => {
+  const back = encodeURIComponent('https://t.wiki/concepts/x?act=share');
+  // A navigation is redirected to the same sign-in the read-mode door uses.
+  const nav = await actMw()(req('https://t.wiki/s/mint?path=/concepts/x'));
+  assert.equal(nav?.status, 303);
+  assert.equal(nav!.headers.get('location'), `${SIGN_IN}?to=${back}`);
+  // The Share button's fetch cannot follow a cross-site redirect, so it is told where to go.
+  const api = await actMw()(new Request('https://t.wiki/s/mint?path=/concepts/x&to=Tim', { headers: { 'user-agent': 'Mozilla/5.0', accept: 'application/json' } }));
+  assert.equal(api?.status, 401);
+  assert.deepEqual(await api!.json(), { error: 'sign_in_to_act', signIn: `${SIGN_IN}?to=${back}` });
+});
+
+test('act mode (b): on return the pass is redeemed and keeps the return marker, so the mint can proceed', async () => {
+  const pass = await mintPass(SECRET, 'abc', Math.floor(Date.now() / 1000) + 300);
+  const res = await actMw()(req(`https://t.wiki/concepts/x?act=share&pass=${pass}`));
+  assert.equal(res?.status, 303);
+  assert.equal(res!.headers.get('location'), '/concepts/x?act=share');
+  assert.match(res!.headers.get('set-cookie') ?? '', /^fw_gate=v1\.abc\./);
+});
+
+test('act mode (c): a mint with a grant succeeds, and a forward link records its signed-in maker', async () => {
+  const sent: string[] = [];
+  const fetchImpl = (async (_u: unknown, init?: RequestInit) => { sent.push(String(init?.body)); return new Response(null, { status: 204 }); }) as typeof fetch;
+  const cookie = await grantFor('u1');
+  const plain = await actMw(fetchImpl)(req('https://t.wiki/s/mint?path=/concepts/x', { cookie }));
+  assert.equal(plain?.status, 200);
+  assert.equal((await plain!.json()).focused, true);
+  const named = await actMw(fetchImpl)(req('https://t.wiki/s/mint?path=/concepts/x&to=Tim&forward=signed-in', { cookie }));
+  assert.equal(named?.status, 200);
+  const body = await named!.json();
+  assert.equal(body.superlink, true);
+  const mint = sent.map((s) => JSON.parse(s)).find((e) => e.kind === 'mint');
+  assert.equal(mint.reader, 'u1', 'the maker is the signed-in reader');
+  assert.equal(mint.link.rid, body.rid);
+});
+
+test('act mode: a signed-in reader off the allowlist still reads, but cannot mint', async () => {
+  const mw = createMiddleware({ gate: createFreedomAccountGate({ signInUrl: SIGN_IN, secret: SECRET, mode: 'act', allow: ['u1'] }), secret: SECRET, analytics: false });
+  const cookie = await grantFor('u2');
+  assert.equal(await mw(req('https://t.wiki/concepts/x', { cookie })), undefined);
+  assert.equal((await mw(req('https://t.wiki/s/mint?path=/concepts/x', { cookie })))?.status, 403);
+});
+
+test('act mode: a share address sent to someone with no grant still opens the one-article view', async () => {
+  const cookie = await grantFor('u1');
+  const { url } = await (await actMw()(req('https://t.wiki/s/mint?path=/concepts/x', { cookie })))!.json();
+  const res = await actMw()(req(url));
+  assert.match(res!.headers.get('x-middleware-rewrite') ?? '', /\/share-view\/concepts\/x/);
+});
+
+test('read mode (d) is unchanged: mode "read" and no mode both meet the door, and mint is 401', async () => {
+  for (const mw of [gated(), gated({ mode: 'read' })]) {
+    assert.equal((await mw(req('https://t.wiki/concepts/x')))?.status, 401);
+    assert.equal((await mw(req('https://t.wiki/s/mint?path=/concepts/x')))?.status, 401);
+  }
 });

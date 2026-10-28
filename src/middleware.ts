@@ -22,6 +22,7 @@
 // EDGE-SAFE: this file and src/share/* import no Node built-in. Vercel's edge bundler refuses them.
 
 import { handleShare, type ShareRequest } from './share/handleShare';
+import { canonicalRoute } from './share/signedRoute';
 import matcherJson from './cli/matcher.json';
 import { handleSignOut } from './gate/signOut';
 import { gateFromConfig as gateFromConfigFn, shareAdminsFromConfig, type WikiGateConfig as WikiGateConfigShape } from './gate/fromConfig';
@@ -70,11 +71,16 @@ export interface MiddlewareOptions {
   /** Who may mint share links (src/share/handleShare.ts). Absent: every authorized reader. A
    *  function is read per request, since the list lives in the deployment's env. */
   shareAdmins?: readonly string[] | (() => readonly string[] | undefined);
+  /** Superlink ids that no longer open: `superlinks.shut` in wiki.config.json. */
+  shut?: readonly string[];
 }
 
 export {
-  READ_PATH, READ_SIG_HEADER, READ_SIG_LABEL, signReadBody, resolveSink, buildEvent, sameSiteRoute,
+  READ_PATH, READ_SIG_HEADER, READ_SIG_LABEL, signReadBody, resolveSink, buildEvent, sendEvent, sameSiteRoute,
 } from './analytics/reads';
+// Superlinks (1.21.0), for a wiki with its own middleware that is not yet on createMiddleware.
+export { mintSuperlink, verifySuperlink, parseSuperlink } from './share/superlink';
+export type { ForwardMode, SuperlinkVerdict } from './share/superlink';
 export type { ReadEvent, ReadSink, AnalyticsOption, MiddlewareContext } from './analytics/reads';
 
 export function createMiddleware(opts: MiddlewareOptions = {}) {
@@ -146,14 +152,29 @@ export function createMiddleware(opts: MiddlewareOptions = {}) {
       gated,
       reader: verdict.reader,
       shareAdmins: typeof opts.shareAdmins === 'function' ? opts.shareAdmins() ?? [] : opts.shareAdmins,
+      shut: opts.shut,
+      cannotAct: verdict.authorized ? verdict.cannotAct : undefined,
+      accept: request.headers.get('accept'),
     });
     if (share) {
+      // A named superlink was minted: the one moment who it is for is written down, to the
+      // operator's own sink, so a read through it can name the link alone (superlinks step 4).
+      const minted = share.headers.get('x-wiki-superlink-minted');
+      if (sink && minted) {
+        const u = new URL(request.url);
+        const route = canonicalRoute(u.searchParams.get('path') ?? '');
+        const group = u.searchParams.get('group') === '1';
+        if (route) await report(buildEvent(request, { kind: 'mint', path: route, reader: verdict.reader ?? 'key',
+          link: { rid: minted, label: (u.searchParams.get('to') ?? '').trim(), ...(group ? { group: true } : {}) } }));
+      }
       // A served mirror is a read the beacon cannot see: the mirror runs no script.
       const rewrite = share.headers.get('x-middleware-rewrite');
       if (sink && rewrite && !isUnfurlBot && !isPrefetch(request)) {
         const mirrored = new URL(rewrite).pathname.replace(/^\/share-view/, '') || '/';
         const path = sameSiteRoute(mirrored, new URL(request.url).host);
-        if (path) await report(buildEvent(request, { kind: 'share', path, reader: 'share', ref: request.headers.get('referer') }));
+        const [rid, parent] = (share.headers.get('x-wiki-superlink') ?? '').split(' ');
+        const link = rid ? { rid, ...(parent ? { parent } : {}) } : undefined;
+        if (path) await report(buildEvent(request, { kind: 'share', path, reader: rid ? `link:${rid}` : 'share', ref: request.headers.get('referer'), link }));
       }
       return share;
     }
@@ -205,9 +226,9 @@ export default createMiddleware();
 
 export { createPasswordGate, hasValidTicket } from './gate/passwordGate';
 export type { PasswordGateOptions } from './gate/passwordGate';
-export { createFreedomAccountGate, hasValidGrant, grantReader, hourKey, mintPass, grantCookieValue, parseAllowList, notAllowedPage, GRANT_COOKIE, DEFAULT_OPEN_PATHS } from './gate/accountGate';
+export { createFreedomAccountGate, GATE_MODES, hasValidGrant, grantReader, hourKey, mintPass, grantCookieValue, parseAllowList, notAllowedPage, GRANT_COOKIE, DEFAULT_OPEN_PATHS } from './gate/accountGate';
 export { handleSignOut, isSignOut, justSignedOut, SIGN_OUT_PATH, GATE_COOKIES } from './gate/signOut';
-export type { AccountGateOptions } from './gate/accountGate';
+export type { AccountGateOptions, GateMode } from './gate/accountGate';
 export { gateFromConfig, unlockParamFor } from './gate/fromConfig';
 export type { WikiGateConfig, WikiGateType } from './gate/fromConfig';
 
@@ -219,6 +240,6 @@ export type { WikiGateConfig, WikiGateType } from './gate/fromConfig';
  *   import wiki from './wiki.config.json';
  *   export default createMiddlewareFromConfig(wiki);
  */
-export function createMiddlewareFromConfig(wiki: { gate?: WikiGateConfigShape; analytics?: AnalyticsOption }) {
-  return createMiddleware({ gate: gateFromConfigFn(wiki.gate), analytics: wiki.analytics, shareAdmins: shareAdminsFromConfig(wiki.gate) });
+export function createMiddlewareFromConfig(wiki: { gate?: WikiGateConfigShape; analytics?: AnalyticsOption; superlinks?: { shut?: readonly string[] } }) {
+  return createMiddleware({ gate: gateFromConfigFn(wiki.gate), analytics: wiki.analytics, shareAdmins: shareAdminsFromConfig(wiki.gate), shut: wiki.superlinks?.shut });
 }

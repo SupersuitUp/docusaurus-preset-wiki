@@ -25,6 +25,7 @@
 // excludes /img/ and /assets/ from its matcher.
 
 import { MINT_PATH, canonicalRoute, sharePath, shareViewPath, verifySharePath } from './signedRoute';
+import { verifySuperlink, mintSuperlink, type ForwardMode } from './superlink';
 
 export interface ShareRequest {
   url: URL;
@@ -41,7 +42,21 @@ export interface ShareRequest {
    *  and an empty list admits nobody, so a missing variable fails CLOSED. Share addresses
    *  already minted keep opening: this limits who makes links, never who follows them. */
   shareAdmins?: readonly string[];
+  /** Superlink ids that no longer open (wiki.config.json `superlinks.shut`). A shut id also shuts
+   *  every link forwarded from it. */
+  shut?: readonly string[];
+  /** The request's Accept header: JSON gets a 401 naming the sign-in, anything else a 303. */
+  accept?: string | null;
+  /** The gate's `cannotAct` (act mode): this reader may read but not mint. */
+  cannotAct?: { signInUrl: string } | { refused: 'not_allowed' };
 }
+
+/** Where a reader who must sign in to act goes back to: the page, marked so the Share button
+ *  finishes the mint it started (src/theme/ShareButton). The portal returns them with a pass,
+ *  the gate redeems it and keeps the marker. */
+export const ACT_RETURN_PARAM = 'act';
+
+const GONE = '<!doctype html><meta charset="utf-8"><meta name="robots" content="noindex, nofollow"><title>Link closed</title><body style="font-family:system-ui,sans-serif;max-width:32rem;margin:20vh auto;padding:0 1.5rem;line-height:1.6"><p>This link is no longer available.</p></body>';
 
 function json(status: number, body: unknown, extra: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
@@ -59,8 +74,34 @@ export async function handleShare(req: ShareRequest): Promise<Response | undefin
     const route = canonicalRoute(url.searchParams.get('path') ?? '');
     if (route === null) return json(400, { error: 'bad_path' });
     if (!authorized) return json(401, { error: 'not_authorized' });
+    if (req.cannotAct) {
+      if ('refused' in req.cannotAct) return json(403, { error: req.cannotAct.refused });
+      const back = new URL(route, url.origin);
+      back.searchParams.set(ACT_RETURN_PARAM, 'share');
+      const signIn = `${req.cannotAct.signInUrl}?to=${encodeURIComponent(back.toString())}`;
+      // The Share button asks with fetch, which cannot follow a cross-site redirect into a
+      // sign-in page, so it is told where to go; a navigation is simply sent there.
+      if (/application\/json/.test(req.accept ?? '')) return json(401, { error: 'sign_in_to_act', signIn });
+      return new Response(null, { status: 303, headers: { location: signIn, 'cache-control': 'no-store' } });
+    }
     if (shareAdmins !== undefined && !(reader && reader !== 'key' && shareAdmins.includes(reader))) {
       return json(403, { error: 'not_share_admin' });
+    }
+    // A superlink for one named person (superlinks step 4). Gated wikis only: on an open wiki
+    // every visitor reads as authorized, so anyone could write a made-up name into the
+    // operator's reads. The name goes to the reads sink in the mint event, never into the link.
+    const to = url.searchParams.get('to');
+    if (to !== null) {
+      const label = to.trim();
+      if (!label || label.length > 60 || /[\r\n]/.test(label)) return json(400, { error: 'bad_name' });
+      const fwd = url.searchParams.get('forward') ?? 'off';
+      if (!['off', 'signed-in', 'open'].includes(fwd)) return json(400, { error: 'bad_forward' });
+      if (!gated) return json(403, { error: 'superlinks_need_a_gate', why: 'an open wiki cannot tell who is minting' });
+      if (!secret) return json(503, { error: 'sharing_disabled', why: 'no WIKI_SHARE_SECRET or WIKI_GATE_SECRET on this deployment' });
+      const m = await mintSuperlink(secret, route, { forward: fwd as ForwardMode });
+      if (!m) return json(400, { error: 'bad_path' });
+      return json(200, { url: new URL(m.path, url.origin).toString(), focused: true, superlink: true, rid: m.rid },
+        { 'x-wiki-superlink-minted': m.rid });
     }
     if (!gated) return json(200, { url: new URL(route, url.origin).toString(), focused: false });
     if (!secret) return json(503, { error: 'sharing_disabled', why: 'no WIKI_SHARE_SECRET or WIKI_GATE_SECRET on this deployment' });
@@ -69,10 +110,29 @@ export async function handleShare(req: ShareRequest): Promise<Response | undefin
     return json(200, { url: new URL(path, url.origin).toString(), focused: true });
   }
 
+  // A superlink is tried first: its token has dots, so it can never parse as a one-page share.
+  const link = await verifySuperlink(secret, url.pathname, { shut: req.shut });
+  if (link && link.state !== 'open') {
+    return new Response(GONE, { status: 410, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex, nofollow' } });
+  }
+  if (link) {
+    // A member of a gated wiki reads the page as a member. In act mode a reader who cannot act
+    // is anybody, so they get the one-article view and the read counts against the link. Everyone else, on an open wiki too,
+    // gets the one-article view, so the read is counted against the link it came through.
+    if (authorized && gated && !req.cannotAct) return Response.redirect(new URL(link.route, url.origin), 302);
+    return new Response(null, {
+      headers: {
+        'x-middleware-rewrite': new URL(shareViewPath(link.route), url.origin).toString(),
+        'x-robots-tag': 'noindex, nofollow',
+        'x-wiki-superlink': link.parent ? `${link.rid} ${link.parent}` : link.rid,
+      },
+    });
+  }
+
   const route = await verifySharePath(secret, url.pathname);
   if (route === null) return undefined;
 
-  if (authorized || !gated) {
+  if ((authorized && !req.cannotAct) || !gated) {
     return Response.redirect(new URL(route, url.origin), 302);
   }
   return new Response(null, {

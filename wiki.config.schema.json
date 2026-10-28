@@ -126,7 +126,7 @@
         },
         "openPaths": {
           "type": "string",
-          "description": "freedom-account only. A regular expression (source text, case-insensitive) of paths served with no sign-in. REPLACES the default (hosted skills and generators, llms.txt, .md/.txt/media/.pdf); use it on a wiki whose /skills/ prefix is a docs reference and only the .md files under it are for agents."
+          "description": "freedom-account only. A regular expression (source text, case-insensitive) of paths served with no sign-in. REPLACES the default (hosted skills and generators, .md/.txt/media/.pdf); use it on a wiki whose /skills/ prefix is a docs reference and only the .md files under it are for agents. It cannot open the bulk exports (llms.txt, llms-full.txt, search-index.json): in read mode those are always keyed, served only to the hourly key (`?k=` or `Authorization: Bearer`), a pass or a grant."
         },
         "allowEnv": {
           "type": "string",
@@ -135,6 +135,11 @@
         "shareAdminsEnv": {
           "type": "string",
           "description": "freedom-account only. The NAME of an environment variable holding the account ids that may make one-page share links, comma-separated (e.g. WIKI_SHARE_ADMINS). Set: only those accounts get a link from the Share button, and an empty or missing variable lets nobody make one. Absent: every admitted reader can. Links already made keep opening."
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["read", "act"],
+          "description": "freedom-account only. `read` (default): every page is behind the sign-in door. `act`: every page is readable by anyone with no door, and a reader signs in with their Supersuit account only to ACT, which today means minting a share link or superlink from the Share button (https://hypercontext.wiki/standards/superlink/v1: reading never needs sign-in, acting does). A mint with no sign-in goes to signInUrl and returns to the page."
         },
         "grantDays": {
           "type": "number",
@@ -177,6 +182,14 @@
           }
         }
       ]
+    },
+    "superlinks": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Superlinks (1.21.0): one article sent to one person. `shut` lists link ids that no longer open; a shut id shuts every link forwarded from it.",
+      "properties": {
+        "shut": { "type": "array", "items": { "type": "string", "pattern": "^[a-z0-9]{12}$" }, "uniqueItems": true }
+      }
     },
     "hero_register": {
       "type": "object",
@@ -389,7 +402,7 @@
         "default",
         "skills-are-pages"
       ],
-      "description": "Which middleware matcher literal middleware.ts must carry (`wiki check middleware` refuses any other). `default` (or absent) is the family matcher, which skips /skills/ and /generators/ wholesale because they hold agent files. `skills-are-pages` is for a gated wiki whose /skills/* routes are DOCS PAGES: it lets them reach the gate and skips only .md, llms.txt and llms-full.txt."
+      "description": "Which middleware matcher literal middleware.ts must carry (`wiki check middleware` refuses any other). `default` (or absent) is the family matcher, which skips /skills/ and /generators/ wholesale because they hold agent files. `skills-are-pages` is for a gated wiki whose /skills/* routes are DOCS PAGES: it lets them reach the gate and skips only .md and .json files, except search-index.json; the bulk exports (llms.txt, llms-full.txt, search-index.json) reach the gate, which keys them."
     },
     "llms_preamble": {
       "type": "string",

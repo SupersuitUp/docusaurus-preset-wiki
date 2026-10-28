@@ -5,6 +5,91 @@ existed, the same framework shipped as copied files from `SupersuitUp/wiki-templ
 repo's `UPGRADE-LEDGER.md` recorded each version with a detector and a remedy; those entries are
 carried in below under "Before the package" so the history reads in one place.
 
+## Unreleased
+
+**The bulk exports of a gated wiki are behind the account (supersuit-wiki#15, approved by Gary
+2026-10-28).** `llms.txt`, `llms-full.txt` and `search-index.json` are the text of every page in one
+file, and they were served open: on the Supersuit Wiki every page answered 401 while
+`/llms-full.txt` (3 MB) and `/search-index.json` answered 200 to anyone, and every other
+account-gated wiki served its `search-index.json` the same way.
+
+- The account gate KEYS them (`DEFAULT_KEYED_PATHS`, overridable as `keyedPaths`), decided before
+  `openPaths`, so no wiki's openPaths can reopen them. One request, never a 303: the hourly key as
+  `?k=` or `Authorization: Bearer <key>`, a pass, or the grant a signed-in browser holds (the
+  search box keeps working). Anything else is a plain-text 401 with `WWW-Authenticate: Bearer`; an
+  allowlist answers 403 to a holder not on it. Act mode leaves them open, as its pages are.
+- `llms.txt` and `llms-full.txt` left `DEFAULT_OPEN_PATHS`.
+- The `skills-are-pages` matcher no longer skips `llms.txt`, `llms-full.txt` or
+  `search-index.json`, so the gate sees them. **A wiki on that variant must copy the new literal
+  into its middleware.ts** when it takes this release; `wiki check middleware` names it.
+- Not yet covered: the family (`default`) matcher still skips every `.json`, so a gated wiki on it
+  keeps serving `search-index.json` until that literal changes too, which every instance must copy.
+
+## 1.22.0 (2026-10-27)
+
+**Act mode: a Freedom-account wiki can be public to READ and ask for sign-in only to ACT.** The
+account gate had one shape, a door over every page, so a wiki that should be readable by anyone
+(the AI wikis Continental Works owns) could either lock out every reader or drop the gate and lose
+the signed-in maker on every share. Gary approved act mode on 2026-10-27, following the superlink
+standard (https://hypercontext.wiki/standards/superlink/v1: reading never needs sign-in; acting does).
+
+- `createFreedomAccountGate({ mode: 'act' })`, or `"gate": { "type": "freedom-account", "mode": "act" }`
+  in `wiki.config.json`. The default stays `read`, unchanged.
+- In act mode every page is served with no door. A pass or key is still redeemed, a grant still
+  names its reader, and the verdict marks a reader who may read but not act (`cannotAct`).
+- `/s/mint` (one-page shares and superlinks) with no grant goes to the same sign-in URL, returning to
+  the page with `?act=share`: a navigation gets a 303, the Share button's fetch gets
+  `401 {error: "sign_in_to_act", signIn}` and sends the reader there. Back on the page, the button
+  finishes the mint and shows the link. A signed-in reader off `allowEnv` reads but gets 403 on mint.
+- A superlink minted in act mode reports the signed-in reader as its maker in the `mint` event.
+- A share address opened by someone with no grant serves the one-article view, so the read counts
+  against the link.
+- `gate.mode` is in `wiki.config.schema.json`; an unknown mode, or a mode on a non-account gate, is
+  an error at build.
+- DETECTOR: `"mode": "act"` in a wiki's gate block is flagged by the editor, or a page on that wiki
+  still answers 401 with the door.
+- REMEDY: bump the package, set `"gate": { "type": "freedom-account", "mode": "act" }`.
+- Tests: src/gate/accountGate.test.ts (act mode a, b, c, allowlist, share address; read mode d),
+  src/gate/fromConfig.test.ts (the config key and its refusals), src/config-schema.test.ts (every
+  gate key is in the schema), src/share/mintAndCopy.test.ts (the sign-in hand-back, `actReturn`).
+
+## 1.21.1 (2026-10-26)
+
+**`superlinks` is a key the config schema knows, and a wiki with its own middleware can use superlinks.**
+1.21.0 documented `superlinks.shut` in `wiki.config.json` while `wiki.config.schema.json`
+(`additionalProperties: false`) refused it, so an editor flagged a correct config. And a wiki not yet
+on `createMiddleware` (one with its own gate) had no way to reach the superlink functions.
+
+- `wiki.config.schema.json` gains `superlinks: { shut: [12-character ids] }`.
+- `./middleware` exports `mintSuperlink`, `verifySuperlink`, `parseSuperlink` and `sendEvent`.
+- DETECTOR: an editor flags `superlinks` in `wiki.config.json`; or `import { verifySuperlink } from
+  '@supersuit/docusaurus-preset-wiki/middleware'` is undefined.
+- REMEDY: bump the package.
+- Tests: src/config-schema.test.ts (every WikiConfig key is a schema property, which would have caught
+  1.21.0), src/share/superlink.test.ts (the exports).
+
+## 1.21.0 (2026-10-26)
+
+**Superlinks: a wiki article sent to one person as a link that knows which link it is.** The
+one-page share named the page and nobody, so every share read was anonymous and a link could only
+be shut by rotating the secret, which shut them all. Superlinks step 4 (Gary's design, approved
+2026-10-26).
+
+- `/s/mint?path=<route>&to=<name>[&forward=off|signed-in|open][&group=1]` mints a superlink for an
+  authorized reader on a gated wiki; refused 403 on an open wiki, 400 for a bad name or setting.
+- `/s/<rid>.<parent>.<f><exp>.<sig>/<route>` serves the one-article view (a member is redirected to
+  the page); the read event carries `link: { rid, parent? }` and `reader: "link:<rid>"`.
+- A `mint` read event carries `link: { rid, label }` to the sink: the only place the name goes.
+- `superlinks.shut` in `wiki.config.json` (or `shut` on `createMiddleware`): a listed id, and every
+  link forwarded from it, answers 410. Expired links answer 410 too.
+- `wiki share <route> --to NAME [--group] [--forward ...]`; never falls back to the whole-wiki link.
+- DETECTOR: `wiki share /x --to Someone` prints "unknown argument" or a `?key=` link, or a share read
+  event has no `link`.
+- REMEDY: bump the package; add `superlinks: { shut: [] }` to `wiki.config.json` when a link must be shut.
+- Tests: src/share/superlink.test.ts, src/share/handleShare.test.ts (superlink serving, 410, named
+  mints), src/analytics/reads.test.ts (a read names the link; a mint names the person once),
+  src/cli/unlock-link.test.mjs (`--to`).
+
 ## 1.20.1 (2026-10-23)
 
 **A machine without Pillow no longer stops the image tools.** `wiki hero` publish, `wiki icons` and `wiki optimize-images` used to refuse when python3 could not import Pillow (macOS's never can) and print a uv recipe for a person to retype. They now run through `uv run --with pillow python3` when uv is on PATH, and only refuse when neither works. One helper, `src/cli/pillow-python.mjs`, decides for every caller. Earned when two wiki publishes in one evening hit a missing Pillow.

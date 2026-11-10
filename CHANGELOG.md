@@ -5,6 +5,25 @@ existed, the same framework shipped as copied files from `SupersuitUp/wiki-templ
 repo's `UPGRADE-LEDGER.md` recorded each version with a detector and a remedy; those entries are
 carried in below under "Before the package" so the history reads in one place.
 
+## 1.26.0 (2026-11-10)
+
+**On a phone, a wide table scrolls inside its own box and never widens the page.** `wiki.css` set
+`.markdown table { display: table; width: 100% }` at every width, which replaced Infima's
+`display: block; overflow: auto`. A table box cannot scroll, so a table whose cells could not
+shrink any further pushed the whole page wider than the phone: hypercontext.wiki/soul, with a
+four-column table of long text, laid out at 555px inside a 390px viewport, and every paragraph on
+the page scrolled sideways with it (Gary, 2026-11-10). Below 996px (the Docusaurus mobile
+breakpoint) a markdown table is now `display: block; max-width: 100%; overflow-x: auto`, its cells
+keep a `min-width` of 8.5rem and wrap with `overflow-wrap: break-word`, and an edge shadow shows on
+whichever side has more table (scroll-attached cover gradients over `--ifm-background-color`, no
+script, so raw HTML tables get it too). The header tint is translucent on narrow screens so it does
+not paint over the shadow. Desktop is unchanged. DETECTOR: render any page with a wide table at
+390x844 with device emulation; `document.documentElement.scrollWidth` above 390 is the defect.
+REMEDY: take this release; nothing to change in an instance unless its own custom.css sets
+`display: table` on `.markdown table`. Tests: `src/theme/wiki.css.test.mjs` (the narrow rule is
+`display: block`, scrolls on x, caps at 100%; two covers and two edge shadows; cells have a
+min-width and break long tokens; the header tint is not the opaque one), seen red on 1.25.0.
+
 ## 1.25.0 (2026-10-28)
 
 **A forward of a forward of a shut superlink no longer opens (#9).** Rule 7 of the superlink

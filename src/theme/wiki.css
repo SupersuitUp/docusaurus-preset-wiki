@@ -307,6 +307,51 @@
   line-height: 1.5;
 }
 
+/* Narrow screens: a wide table scrolls sideways inside its own box, never the page.
+
+   `display: table; width: 100%` above fills the column on a desktop, but a table box cannot
+   scroll, so on a phone a table whose cells cannot shrink any further widened the WHOLE page:
+   hypercontext.wiki/soul laid out at 555px inside a 390px phone, and every paragraph on the page
+   scrolled sideways with it (Gary, 2026-11-10: "The table embedded there fucks up the
+   formatting"). Infima's own default is `display: block; overflow: auto`; this rule gives that
+   back below the Docusaurus mobile breakpoint, where it is needed.
+
+   - Every cell keeps a minimum width, so text wraps into a readable column instead of one word
+     per line, and a long token breaks only when it alone is wider than the cell.
+   - The cue that it scrolls: an edge shadow on whichever side has more table, drawn with
+     scroll-attached cover gradients (they travel with the content and hide the shadow at each
+     end). No script, so it works on every table, markdown or raw HTML.
+
+   src/theme/wiki.css.test.mjs holds this shape. */
+@media (max-width: 996px) {
+  .markdown table {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+    background:
+      linear-gradient(to right, var(--ifm-background-color) 30%, transparent) left center / 2.5rem 100% no-repeat local,
+      linear-gradient(to left, var(--ifm-background-color) 30%, transparent) right center / 2.5rem 100% no-repeat local,
+      radial-gradient(farthest-side at 0 50%, var(--ifm-color-emphasis-400), transparent) left center / 0.9rem 100% no-repeat scroll,
+      radial-gradient(farthest-side at 100% 50%, var(--ifm-color-emphasis-400), transparent) right center / 0.9rem 100% no-repeat scroll;
+    background-color: var(--ifm-background-color);
+  }
+
+  /* The header tint must be see-through, or it paints over the edge shadow on its row. */
+  .markdown table thead {
+    background: var(--ifm-table-stripe-background);
+  }
+
+  .markdown table th,
+  .markdown table td {
+    min-width: 8.5rem;
+    overflow-wrap: break-word;
+    vertical-align: top;
+  }
+}
+
 /* ============================
    Hide redundant breadcrumb
    ============================ */

@@ -18,6 +18,8 @@ function site() {
     copyright: 'c', noindex: true, description: 'd',
   }));
   writeFileSync(join(d, 'docs', 'a.md'), '---\ntitle: A\ndescription: a page\n---\n\n# A\n\n*One line.*\n\n---\n\n## Body\n\ntext\n');
+  // A clean wiki installs the page-dates hook on every install (check dates-hook).
+  writeFileSync(join(d, 'package.json'), JSON.stringify({ scripts: { prepare: 'wiki install-hooks' } }));
   return d;
 }
 

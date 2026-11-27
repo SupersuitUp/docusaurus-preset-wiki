@@ -143,7 +143,9 @@ test('a fixture instance builds from the package and emits every framework outpu
   gitc('add', '-A');
   gitc('commit', '-q', '-m', 'snapshot from the build');
   const hookLog = sh(wiki, ['install-hooks'], site);
-  assert.match(hookLog, /pre-commit hook written/);
+  // The fixture's `prepare: wiki install-hooks` already installed the hook during npm install,
+  // which is the point of the dates-hook check: a clean wiki gets the hook without anyone running it.
+  assert.match(hookLog, /pre-commit hook already current/, 'prepare installed the hook on install');
   writeFileSync(join(site, 'docs', 'concepts', 'alpha.md'), readFileSync(join(site, 'docs', 'concepts', 'alpha.md'), 'utf8') + '\nA later edit.\n');
   gitc('add', 'docs/concepts/alpha.md');
   gitc('commit', '-q', '-m', 'edit alpha');

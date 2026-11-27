@@ -2,6 +2,7 @@
   "name": "fixture-site",
   "private": true,
   "scripts": {
+    "prepare": "wiki install-hooks",
     "prebuild": "wiki check",
     "build": "docusaurus build"
   },

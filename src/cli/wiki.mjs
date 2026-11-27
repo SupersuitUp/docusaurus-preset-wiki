@@ -3,7 +3,8 @@
 // so an instance's package.json says `wiki check` and never carries the scripts.
 // Every command resolves the wiki root from the cwd it is run in.
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { PREPARE } from './install-hooks.mjs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { OWNED } from './owned.mjs';
@@ -40,6 +41,33 @@ const CHECKS = {
     return 1;
   },
   middleware: () => node('check-middleware.mjs'),
+  // The page-dates snapshot only refreshes from the pre-commit hook, and only `prepare`
+  // installs that hook. A wiki that took a new version straight from npm (never `wiki upgrade`)
+  // has no prepare, so no commit refreshes the snapshot and every deployed date freezes.
+  // The Continental Works team wiki froze at 2026-11-06 this way (#11). This reads package.json
+  // only, so it runs the same on a shallow Vercel clone as on a laptop.
+  'dates-hook': () => {
+    const file = join(ROOT, 'package.json');
+    let prepare = '';
+    try { prepare = JSON.parse(readFileSync(file, 'utf8')).scripts?.prepare ?? ''; } catch {
+      console.error(`[wiki check] dates-hook: cannot read ${file}; run from the wiki root`);
+      return 1;
+    }
+    if (prepare.includes(PREPARE)) return 0;
+    console.error(
+      `[wiki check] dates-hook: package.json has no \`prepare\` that runs \`${PREPARE}\`, so no commit refreshes\n` +
+      `  src/data/changelog-events.json and the deployed Created / Updated dates freeze.\n` +
+      `  Fix: add "prepare": "${PREPARE}" to scripts (chain it with && if prepare already runs something), then run \`npx ${PREPARE}\` once.`,
+    );
+    // Wikis take a new minor through their caret range on the next deploy. Failing there would
+    // stop every un-fixed wiki from deploying at all, which is worse than stale dates. So a deploy
+    // or CI build only warns; the local build, where the person or agent can fix it, fails.
+    if (process.env.VERCEL || process.env.CI) {
+      console.error('  (deploy build: warning only, the deploy continues)');
+      return 0;
+    }
+    return 1;
+  },
   admonitions: () => node('check-admonitions.mjs'),
   'ascii-diagrams': () => node('check-ascii-diagrams.mjs'),
   // --accept and --json are how the gate is adopted and read, so they must reach it.

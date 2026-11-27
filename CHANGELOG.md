@@ -5,6 +5,10 @@ existed, the same framework shipped as copied files from `SupersuitUp/wiki-templ
 repo's `UPGRADE-LEDGER.md` recorded each version with a detector and a remedy; those entries are
 carried in below under "Before the package" so the history reads in one place.
 
+## 1.27.0 (2026-11-27)
+
+**`wiki check dates-hook`: a wiki that never installs the page-dates hook is caught, instead of its dates freezing (#11).** The snapshot behind every page's Created / Updated line and /changelog refreshes only from the pre-commit hook, and only `prepare: wiki install-hooks` installs that hook. `wiki upgrade` and `wiki migrate` add the `prepare`, but a wiki that took new versions straight from npm never got it, and nothing said so. The Continental Works team wiki froze at 2026-11-06 while pages kept deploying through 2026-11-26, and eleven other wikis, including wiki-template, had the same gap. The new station reads `package.json` and fails when no `prepare` runs `wiki install-hooks`, naming the one-line fix. On Vercel or CI (`VERCEL` or `CI` set) it warns and passes, because a minor reaches every wiki through its caret range and a failing deploy is worse than stale dates; the local build, where the fix is made, fails. It runs inside the full `wiki check`. DETECTOR: `wiki check dates-hook`. REMEDY: add `"prepare": "wiki install-hooks"` to scripts and run `npx wiki install-hooks` once. Tests: `src/cli/check-dates-hook.test.mjs` (passes with prepare, chained or alone; fails without it, with a prepare that does not install the hook, and with no package.json; warns and passes under VERCEL and CI; listed in `--help`), seen red on 1.26.0; the minimal site in `wiki.test.mjs` and `test/fixture-site` now carry the `prepare` a clean wiki has.
+
 ## 1.26.0 (2026-11-10)
 
 **On a phone, a wide table scrolls inside its own box and never widens the page.** `wiki.css` set

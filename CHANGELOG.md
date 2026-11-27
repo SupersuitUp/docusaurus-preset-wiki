@@ -5,7 +5,69 @@ existed, the same framework shipped as copied files from `SupersuitUp/wiki-templ
 repo's `UPGRADE-LEDGER.md` recorded each version with a detector and a remedy; those entries are
 carried in below under "Before the package" so the history reads in one place.
 
-## Unreleased
+## 1.27.0 (2026-11-27)
+
+**`wiki check dates-hook`: a wiki that never installs the page-dates hook is caught, instead of its dates freezing (#11).** The snapshot behind every page's Created / Updated line and /changelog refreshes only from the pre-commit hook, and only `prepare: wiki install-hooks` installs that hook. `wiki upgrade` and `wiki migrate` add the `prepare`, but a wiki that took new versions straight from npm never got it, and nothing said so. The Continental Works team wiki froze at 2026-11-06 while pages kept deploying through 2026-11-26, and six other wiki repos plus wiki-template had the same gap. The new station reads `package.json` and fails when no `prepare` runs `wiki install-hooks`, naming the one-line fix. On Vercel or CI (`VERCEL` or `CI` set) it warns and passes, because a minor reaches every wiki through its caret range and a failing deploy is worse than stale dates; the local build, where the fix is made, fails. It runs inside the full `wiki check`. DETECTOR: `wiki check dates-hook`. REMEDY: add `"prepare": "wiki install-hooks"` to scripts and run `npx wiki install-hooks` once. Tests: `src/cli/check-dates-hook.test.mjs` (passes with prepare, chained or alone; fails without it, with a prepare that does not install the hook, and with no package.json; warns and passes under VERCEL and CI; listed in `--help`), seen red on 1.26.0; the minimal site in `wiki.test.mjs` and `test/fixture-site` now carry the `prepare` a clean wiki has.
+
+## 1.26.0 (2026-11-10)
+
+**On a phone, a wide table scrolls inside its own box and never widens the page.** `wiki.css` set
+`.markdown table { display: table; width: 100% }` at every width, which replaced Infima's
+`display: block; overflow: auto`. A table box cannot scroll, so a table whose cells could not
+shrink any further pushed the whole page wider than the phone: hypercontext.wiki/soul, with a
+four-column table of long text, laid out at 555px inside a 390px viewport, and every paragraph on
+the page scrolled sideways with it (Gary, 2026-11-10). Below 996px (the Docusaurus mobile
+breakpoint) a markdown table is now `display: block; max-width: 100%; overflow-x: auto`, its cells
+keep a `min-width` of 8.5rem and wrap with `overflow-wrap: break-word`, and an edge shadow shows on
+whichever side has more table (scroll-attached cover gradients over `--ifm-background-color`, no
+script, so raw HTML tables get it too). The header tint is translucent on narrow screens so it does
+not paint over the shadow. Desktop is unchanged. DETECTOR: render any page with a wide table at
+390x844 with device emulation; `document.documentElement.scrollWidth` above 390 is the defect.
+REMEDY: take this release; nothing to change in an instance unless its own custom.css sets
+`display: table` on `.markdown table`. Tests: `src/theme/wiki.css.test.mjs` (the narrow rule is
+`display: block`, scrolls on x, caps at 100%; two covers and two edge shadows; cells have a
+min-width and break long tokens; the header tint is not the opaque one), seen red on 1.25.0.
+
+## 1.25.0 (2026-10-28)
+
+**A forward of a forward of a shut superlink no longer opens (#9).** Rule 7 of the superlink
+standard (https://hypercontext.wiki/standards/superlink/v1) is that a forward never outlives its
+parent, but the edge checked only a link and its immediate parent against `superlinks.shut`, so for
+A -> B -> C, shutting A shut B while C still opened. The token signs only the immediate parent, so
+the rest of the chain now comes from a committed lineage, `superlinks.parents` in `wiki.config.json`
+(forwarded rid -> the rid it was forwarded from), read by `createMiddlewareFromConfig` and passed as
+`parents` to `handleShare`/`verifySuperlink`. The edge walks from the SIGNED parent (the lineage can
+never reparent a link out of a shut chain), follows at most `MAX_FORWARD_DEPTH` (16) ancestors, and
+fails closed past that bound or on a loop. DETECTOR: a wiki whose `superlinks.shut` names a link
+that has forwards two or more levels deep. REMEDY: once a release carries this, record each forward
+in `superlinks.parents` beside `shut`; a rid with no entry ends its chain the way a root does.
+Tests: `src/share/superlink.test.ts` (A -> B -> C with A shut refuses C; an unshut chain opens;
+shutting B refuses C but not A; a lying lineage cannot reparent; 16 ancestors open, 17 or a loop
+refuse), `src/share/handleShare.test.ts` (410 for C), `src/middleware.test.ts` (the config key
+reaches the edge), `src/config-schema.test.ts` (the schema accepts `parents`).
+
+## 1.24.0 (2026-10-28)
+
+**The Share button is a public export, `@supersuit/docusaurus-preset-wiki/share-button`.** Four
+theme-classic wikis (hyperagency, appliedai, agenticbusiness, truth-management) render it from
+their own `DocMetaRow` and imported it by a file path into node_modules
+(`@site/node_modules/@supersuit/docusaurus-preset-wiki/lib/theme/ShareButton`), which skips the
+`exports` map and would break silently on any change to the build layout. DETECTOR: `grep -rn
+"node_modules/@supersuit/docusaurus-preset-wiki" src/` in a wiki. REMEDY: once a release carries
+this, switch that import to the subpath. Tests: `src/theme/ShareButton/share-button-export.test.mjs`
+resolves the subpath under the import and require conditions, loads the component, and checks
+the declared types file is emitted.
+
+**Test files no longer ship in the package (#8).** `tsc` compiled every `src/**/*.test.mjs` into
+`lib/` (the tsconfig excluded only `.test.ts`/`.test.tsx`, and `allowJs` is on), and `files:
+["src"]` shipped every source test as well: 63 test files in the 1.23.0 tarball, none of them
+imported by any export. DETECTOR: `npm pack --dry-run --json | grep '\.test\.'`. REMEDY: none for
+consumers; the tsconfig excludes `*.test.mjs`/`*.test.js`, `copy-assets` skips any `.test.`
+file, `files` negates `lib/**/*.test.*` and `src/**/*.test.*`, and `build` now empties `lib/`
+first so a stale compiled file cannot ride along. Tests: `test/package-contents.test.mjs`
+(`npm run test:packed`) packs the package and refuses any `.test.` path or exports target.
+
+## 1.23.0 (2026-10-28)
 
 **The bulk exports of a gated wiki are behind the account (supersuit-wiki#15, approved by Gary
 2026-10-28).** `llms.txt`, `llms-full.txt` and `search-index.json` are the text of every page in one

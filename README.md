@@ -71,7 +71,7 @@ and an instance's own `src/theme/` still shadows both.
 | `defineWikiConfig(wiki, overrides?)` | the whole Docusaurus `Config` from `wiki.config.json`: head tags for icons and manifest, robots meta and sitemap from `noindex`, classic preset options including the index-stripping sidebar generator, `themeConfig` metadata, navbar, footer, prism, colour mode |
 | `./middleware` | `createMiddleware({ gate?, secret?, analytics? })`, `createMiddlewareFromConfig(wiki)`, `UNFURL_BOT_PATTERN`, `BLOCKED_BOT_PATTERN`, `MATCHER`, `config`, `handleShare`, the `/_wiki/read` handler; edge-safe, no Node built-ins |
 | reader analytics | a client module that beacons each page a reader opens to `/_wiki/read`; the middleware names the reader from the signed gate cookie and forwards a signed event, plus door knocks and share-mirror reads. On by default for a `freedom-account` wiki, silent on an open one. See [Reader analytics](#reader-analytics) |
-| `wiki` CLI | `wiki check` (owned-files, middleware, admonitions, llms, links, image-weight, provenance), `wiki migrate` (a v1.x copy onto the package), `wiki upgrade` (to the newest release, with the CHANGELOG between), `wiki refresh-dates` (rewrite and stage the page-dates snapshot; `--check`), `wiki install-hooks` (the pre-commit hook that runs it, and the post-commit settle), `wiki gate set\|status\|link` (the deployed gate, through the Vercel API with read-back, redeploy and live checks), `wiki share`, `wiki hero` (render a page's hero through the wiki's Style Pack, read it back, publish it), `wiki icons`, `wiki optimize-images` |
+| `wiki` CLI | `wiki check` (owned-files, middleware, dates-hook, admonitions, llms, links, image-weight, provenance), `wiki migrate` (a v1.x copy onto the package), `wiki upgrade` (to the newest release, with the CHANGELOG between), `wiki refresh-dates` (rewrite and stage the page-dates snapshot; `--check`), `wiki install-hooks` (the pre-commit hook that runs it, and the post-commit settle), `wiki gate set\|status\|link` (the deployed gate, through the Vercel API with read-back, redeploy and live checks), `wiki share`, `wiki hero` (render a page's hero through the wiki's Style Pack, read it back, publish it), `wiki icons`, `wiki optimize-images` |
 
 ## Per-wiki additions
 
@@ -107,7 +107,10 @@ optional expiry. The reader gets the same one-article view as `/s/<sig>/<route>`
 names the link (`reader: "link:<rid>"`, `link: { rid }`), never a person. **The name goes to the
 reads sink once**, in a `mint` event (`link: { rid, label }`), so it never rides in a link someone
 could forward. `superlinks.shut` in `wiki.config.json` lists ids that no longer open; a shut id
-shuts every link forwarded from it, and a shut or expired link answers 410 with nothing of the page.
+shuts every link forwarded from it, at any depth, and a shut or expired link answers 410 with
+nothing of the page. A token signs only its immediate parent, so the rest of a chain comes from
+`superlinks.parents` (forwarded rid -> the rid it came from), written beside `shut` by whatever
+mints a forward; the edge walks at most 16 ancestors and refuses a longer chain or a loop.
 The mint is refused on an open wiki (anyone there reads as authorized, so anyone could write a name
 into the reads) and `--to` never falls back to the whole-wiki key link. Existing `/s/<sig>` links
 keep opening, read as anonymous.
@@ -293,6 +296,11 @@ A Docusaurus swizzle: `src/theme/<Component>/index.tsx` in the instance wins ove
 and `@theme-original/<Component>` inside it is the package's version. Override one thing, never
 copy the package's directories back into the instance: `wiki check owned-files` fails the build
 when a path the package owns reappears, because that fork is what this package exists to end.
+
+**A theme-classic wiki that swizzles its own `DocMetaRow` imports the Share button by name:**
+`import ShareButton from '@supersuit/docusaurus-preset-wiki/share-button';`. Never reach into
+`node_modules/.../lib/theme/ShareButton` by path: that bypasses the `exports` map and breaks
+silently the day the build layout moves.
 
 ## Developing the package
 

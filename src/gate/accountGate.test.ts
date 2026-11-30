@@ -140,11 +140,12 @@ test('the key secret defaults to the pass secret when none is given', async () =
   assert.equal(res?.status, 303);
 });
 
-test('machine paths and unfurl bots pass; training crawlers never reach the door', async () => {
+test('machine paths pass, unfurl bots get the head-only card; training crawlers never reach the door', async () => {
   const mw = gated();
   for (const p of ['/skills/x/SKILL.md', '/audio/a.mp3', '/generators/g/GENERATE.md'])
     assert.equal(await mw(req(`https://t.wiki${p}`)), undefined, p);
-  assert.equal(await mw(req('https://t.wiki/concepts/x', { ua: 'Slackbot-LinkExpanding 1.0' })), undefined, 'unfurl bot');
+  const bot = await mw(req('https://t.wiki/concepts/x', { ua: 'Slackbot-LinkExpanding 1.0' }));
+  assert.equal(bot!.headers.get('x-middleware-rewrite'), 'https://t.wiki/unfurl-card/concepts/x/', 'unfurl bot');
   assert.equal((await mw(req('https://t.wiki/concepts/x', { ua: 'GPTBot/1.0' })))?.status, 403);
 });
 

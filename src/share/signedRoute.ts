@@ -130,3 +130,17 @@ export function shareViewPath(route: string): string {
   const canonical = canonicalRoute(route) ?? '/';
   return canonical === '/' ? `${SHARE_VIEW_PREFIX}/` : `${SHARE_VIEW_PREFIX}${canonical}/`;
 }
+
+/** Where the share-view plugin writes each page's head-only unfurl card (focus.ts unfurlCard). */
+export const UNFURL_CARD_PREFIX = '/unfurl-card';
+
+/** The static path of a route's unfurl card, or null for anything that is not a plain page
+ *  route (a file with an extension, a path canonicalRoute refuses). Trailing slash for the same
+ *  reason as shareViewPath. */
+export function unfurlCardPath(pathname: string): string | null {
+  const canonical = canonicalRoute(pathname.replace(/\/index\.html$/i, '/').replace(/\.html$/i, ''));
+  if (canonical === null || canonical === UNFURL_CARD_PREFIX || canonical.startsWith(`${UNFURL_CARD_PREFIX}/`)) return null;
+  const last = canonical.slice(canonical.lastIndexOf('/') + 1);
+  if (last.includes('.')) return null;
+  return canonical === '/' ? `${UNFURL_CARD_PREFIX}/` : `${UNFURL_CARD_PREFIX}${canonical}/`;
+}

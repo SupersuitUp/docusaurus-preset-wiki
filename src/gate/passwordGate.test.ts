@@ -57,11 +57,12 @@ test('a correct POST issues the ticket and 303s back to the page', async () => {
   assert.match(res!.headers.get('set-cookie') ?? '', /^wiki_gate=/);
 });
 
-test('machine paths and unfurl bots pass the gate; training crawlers never reach it', async () => {
+test('machine paths pass the gate, unfurl bots get the head-only card; training crawlers never reach it', async () => {
   const mw = gated();
   assert.equal(await mw(req('https://t.wiki/llms.txt')), undefined);
   assert.equal(await mw(req('https://t.wiki/skills/x/SKILL.md')), undefined);
-  assert.equal(await mw(req('https://t.wiki/the-argument/shame', { ua: 'Twitterbot/1.0' })), undefined);
+  const bot = await mw(req('https://t.wiki/the-argument/shame', { ua: 'Twitterbot/1.0' }));
+  assert.equal(bot!.headers.get('x-middleware-rewrite'), 'https://t.wiki/unfurl-card/the-argument/shame/');
   assert.equal((await mw(req('https://t.wiki/the-argument/shame', { ua: 'GPTBot' })))?.status, 403);
 });
 

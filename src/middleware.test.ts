@@ -33,11 +33,41 @@ const cookieGate = (r: Request) => ({
   response: new Response('login', { status: 401 }),
 });
 
-test('gated wiki: the gate refuses an anonymous reader, unfurl bots and cookie holders pass', async () => {
+test('gated wiki: the gate refuses an anonymous reader, cookie holders pass', async () => {
   const mw = createMiddleware({ gate: cookieGate });
   assert.equal((await mw(req('https://t.wiki/concepts/x')))?.status, 401);
-  assert.equal(await mw(req('https://t.wiki/concepts/x', 'Slackbot 1.0')), undefined);
   assert.equal(await mw(req('https://t.wiki/concepts/x', 'Mozilla', { cookie: 'k=1' })), undefined);
+});
+
+// A User-Agent is whatever the client says it is, so a gated wiki can never hand the PAGE to
+// a request because it claims to be Slackbot (docusaurus-preset-wiki#1): `curl -A Slackbot`
+// read every gated page in full. The bot still gets what an unfurl needs, the head-only card
+// the share-view plugin builds at /unfurl-card/<route>/, which carries title, description and
+// og tags and no body.
+test('gated wiki: a claimed unfurl bot gets the head-only card, never the page', async () => {
+  const mw = createMiddleware({ gate: cookieGate });
+  for (const ua of ['Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)', 'Twitterbot/1.0', 'facebookexternalhit/1.1']) {
+    const res = await mw(req('https://t.wiki/concepts/x', ua));
+    assert.ok(res, ua + ' must not pass through to the page');
+    assert.equal(res!.headers.get('x-middleware-rewrite'), 'https://t.wiki/unfurl-card/concepts/x/', ua);
+  }
+  const root = await mw(req('https://t.wiki/', 'Slackbot 1.0'));
+  assert.equal(root!.headers.get('x-middleware-rewrite'), 'https://t.wiki/unfurl-card/');
+  // a cookie-holding bot (none do, but the verdict is the verdict) reads what the reader reads
+  assert.equal(await mw(req('https://t.wiki/concepts/x', 'Slackbot 1.0', { cookie: 'k=1' })), undefined);
+});
+
+test('gated wiki: a claimed unfurl bot asking for a non-page path gets the door', async () => {
+  const mw = createMiddleware({ gate: cookieGate });
+  for (const p of ['/llms-full.txt', '/search-index.json', '/lives/a.lives', '/x.zip', '/unfurl-card/concepts/x/', '/s/not-a-real-signature/concepts/x']) {
+    const res = await mw(req('https://t.wiki' + p, 'Slackbot 1.0'));
+    assert.equal(res?.status, 401, p);
+    assert.equal(res!.headers.get('x-middleware-rewrite'), null, p);
+  }
+});
+
+test('open wiki: an unfurl bot still reads the page itself', async () => {
+  assert.equal(await createMiddleware()(req('https://t.wiki/concepts/x', 'Slackbot 1.0')), undefined);
 });
 
 test('gated wiki: a training crawler is 403 before the gate ever runs', async () => {

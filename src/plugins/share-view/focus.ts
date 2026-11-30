@@ -122,3 +122,46 @@ export function focusPage(html: string, siteTitle: string): string | null {
   out = withShareFooter(out, siteTitle);
   return out;
 }
+
+// ---------------------------------------------------------------------------
+// THE UNFURL CARD (docusaurus-preset-wiki#1). A gated wiki used to wave any request whose
+// User-Agent claimed to be a link-preview bot straight through to the page, so the share card
+// would render. A User-Agent is whatever the client says it is: `curl -A Slackbot` read every
+// gated page in full. A gated wiki now rewrites such a request to this card instead: the
+// page's head, cut down to the tags a preview reads, and an empty body. Built from an
+// ALLOW-list, so a head tag nobody thought about (structured data carrying the article body,
+// a preload naming a chunk) stays out rather than in.
+// ---------------------------------------------------------------------------
+
+const CARD_META_NAMES = /^(description|twitter:[a-z:_-]+|theme-color)$/i;
+const CARD_META_PROPERTIES = /^(og:[a-z:_-]+|article:(published_time|modified_time))$/i;
+const CARD_LINK_RELS = /^(canonical|icon|shortcut icon|apple-touch-icon)$/i;
+
+function attr(tag: string, name: string): string | null {
+  const m = new RegExp(`\\s${name}=(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i').exec(tag);
+  return m ? (m[1] ?? m[2] ?? m[3] ?? '') : null;
+}
+
+/** The head-only document a gated wiki answers a claimed unfurl bot with. Null: no head. */
+export function unfurlCard(html: string): string | null {
+  const headMatch = /<head\b[^>]*>([\s\S]*?)<\/head>/i.exec(html);
+  if (!headMatch) return null;
+  // Scripts go first, so a tag-shaped string inside one can never be picked up below.
+  const head = headMatch[1].replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '');
+  const kept: string[] = [];
+  for (const tag of head.match(/<(?:meta|link)\b[^>]*>/gi) ?? []) {
+    if (/^<meta/i.test(tag)) {
+      if (attr(tag, 'charset') !== null) { kept.unshift(tag); continue; }
+      const name = attr(tag, 'name');
+      const property = attr(tag, 'property');
+      if ((name && CARD_META_NAMES.test(name)) || (property && CARD_META_PROPERTIES.test(property))) kept.push(tag);
+    } else {
+      const rel = attr(tag, 'rel');
+      if (rel && CARD_LINK_RELS.test(rel)) kept.push(tag);
+    }
+  }
+  const title = /<title\b[^>]*>[\s\S]*?<\/title>/i.exec(head)?.[0] ?? '';
+  const lang = attr(/<html\b[^>]*>/i.exec(html)?.[0] ?? '', 'lang');
+  return `<!doctype html><html${lang ? ` lang="${escapeHtml(lang)}"` : ''}><head>${title}${kept.join('')}`
+    + '<meta name="robots" content="noindex"></head><body></body></html>';
+}

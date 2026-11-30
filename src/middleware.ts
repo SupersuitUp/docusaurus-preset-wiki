@@ -22,7 +22,7 @@
 // EDGE-SAFE: this file and src/share/* import no Node built-in. Vercel's edge bundler refuses them.
 
 import { handleShare, type ShareRequest } from './share/handleShare';
-import { canonicalRoute } from './share/signedRoute';
+import { canonicalRoute, unfurlCardPath } from './share/signedRoute';
 import matcherJson from './cli/matcher.json';
 import { handleSignOut } from './gate/signOut';
 import { gateFromConfig as gateFromConfigFn, shareAdminsFromConfig, type WikiGateConfig as WikiGateConfigShape } from './gate/fromConfig';
@@ -44,7 +44,9 @@ declare const process: { env: Record<string, string | undefined> };
 // source explains why. This allowlist exists so no future edit to the blocked
 // pattern (Facebot, Applebot variants) can break previews by accident.
 //
-// GATED WIKIS: keep this same early return ahead of the password check, and
+// GATED WIKIS: an unfurl bot never passes the gate to the PAGE (the User-Agent is
+// only a claim; docusaurus-preset-wiki#1). It is rewritten to the page's head-only
+// card at /unfurl-card/<route>/, which the share-view plugin builds. Also
 // support prefilled links (`?key=<password>` -> set cookie, 303 to the clean
 // URL) so a shared link lands the reader ON the page while still unfurling
 // beautifully. Live copies: supersuit-wiki/middleware.ts (password only),
@@ -182,7 +184,23 @@ export function createMiddleware(opts: MiddlewareOptions = {}) {
       return share;
     }
 
-    if (isUnfurlBot) return undefined;
+    // An unfurl bot reads an OPEN page as anyone does. On a gated wiki it never reads the page:
+    // a User-Agent is a claim, and `curl -A Slackbot` read every gated page in full
+    // (docusaurus-preset-wiki#1). It gets the page's head-only card instead, which is all a
+    // preview uses; anything that is not a page route meets the door like everyone else.
+    if (isUnfurlBot && (!gated || verdict.authorized)) return undefined;
+    if (isUnfurlBot) {
+      const card = unfurlCardPath(new URL(request.url).pathname);
+      if (card) {
+        return new Response(null, {
+          headers: {
+            'x-middleware-rewrite': new URL(card, request.url).toString(),
+            'x-robots-tag': 'noindex, nofollow',
+          },
+        });
+      }
+      return verdict.response;
+    }
     if (gated && !verdict.authorized) {
       // A knock on the door is the other thing the beacon cannot see: the 401 card runs no script.
       const res = verdict.response;

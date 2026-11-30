@@ -1,7 +1,34 @@
 // The mirror's contract, asserted: static, scriptless, no way out, one line home.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { focusPage, stripCrossLinks, stripNavSections, stripScripts, withShareFooter } from './focus';
+import { focusPage, stripCrossLinks, stripNavSections, stripScripts, unfurlCard, withShareFooter } from './focus';
+
+// docusaurus-preset-wiki#1: a gated wiki answers a claimed unfurl bot with this card, so it must
+// carry everything a preview needs and nothing a reader would. Built from an ALLOW-list, so a
+// tag nobody thought about stays out rather than in.
+test('the unfurl card keeps the share metadata and drops the body, scripts and every other head tag', () => {
+  const html = '<!doctype html><html lang="en" dir="ltr"><head><meta charset="UTF-8"><meta name="generator" content="Docusaurus">'
+    + '<title data-rh="true">Tesfaye | Wiki</title><meta data-rh="true" name="description" content="The short line.">'
+    + '<meta data-rh="true" property="og:title" content="Tesfaye"><meta data-rh="true" property=og:image content=https://t.wiki/img/og/x.png>'
+    + '<meta name="twitter:card" content="summary_large_image"><link rel="canonical" href="https://t.wiki/lives/x">'
+    + '<link rel="icon" href="/img/favicon.ico"><link rel="stylesheet" href="/assets/css/a.css">'
+    + '<script type="application/ld+json">{"articleBody":"SECRET BODY"}</script><script src="/assets/js/main.js"></script>'
+    + '<link rel="preload" href="/assets/js/chunk.js" as="script"></head>'
+    + '<body><article><h1>Tesfaye</h1><p>SECRET BODY</p></article></body></html>';
+  const out = unfurlCard(html)!;
+  for (const keep of ['<title data-rh="true">Tesfaye | Wiki</title>', 'name="description"', 'property="og:title"', 'property=og:image', 'name="twitter:card"', 'rel="canonical"', 'rel="icon"', '<meta charset="UTF-8">'])
+    assert.ok(out.includes(keep), keep);
+  assert.ok(!out.includes('SECRET'), 'no body text, and no structured data carrying it');
+  assert.ok(!/<script/i.test(out));
+  assert.ok(!out.includes('/assets/'), 'no stylesheet, no chunk');
+  assert.ok(!out.includes('generator'));
+  assert.match(out, /<body><\/body>/);
+  assert.match(out, /noindex/);
+});
+
+test('the unfurl card refuses a page with no head', () => {
+  assert.equal(unfurlCard('<p>no head</p>'), null);
+});
 
 test('every script is gone, inline and external, so nothing hydrates', () => {
   const html = '<head><script>window.x=1</script><link rel="preload" href="/assets/js/a.js" as="script"><link rel="stylesheet" href="/assets/css/a.css"></head><body><p>hi</p><script src="/assets/js/runtime~main.js" defer></script></body>';

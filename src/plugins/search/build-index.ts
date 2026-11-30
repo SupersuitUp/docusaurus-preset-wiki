@@ -15,7 +15,11 @@ export type SearchEntry = {
   content: string;
 };
 
-const CONTENT_CHAR_CAP = 2000;
+// The WHOLE stripped body goes in `content`, uncapped. The browser builds its MiniSearch engine
+// from this file (SearchModal -> engine.ts buildEngine), so a word left out of the file cannot be
+// found at all: a 2000-character cap here hid every term past it, and "Safety" found nothing on
+// the page about safety (docusaurus-preset-wiki#3). The snippet is cut to a window around the
+// match at query time (buildSnippet), so the full text never reaches the screen.
 
 export async function buildSearchIndex(
   docsDir: string,
@@ -49,7 +53,7 @@ export async function buildSearchIndex(
       path: docPath,
       section,
       headings,
-      content: content.slice(0, CONTENT_CHAR_CAP),
+      content,
     });
   }
 

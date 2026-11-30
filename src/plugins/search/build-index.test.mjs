@@ -59,3 +59,18 @@ test('the index still carries what search needs', async () => {
   assert.equal(entry.path, '/wiki/concepts/x');
   assert.match(entry.content, /Some prose/);
 });
+
+// docusaurus-preset-wiki#3: the index kept only the first 2000 characters of each page, so on
+// getfreedom.wiki a search for "Safety" found nothing although the page about exactly that used
+// the word several times, every time past character 2000. Long reference pages lost the most.
+test('a word that first appears after character 2000 is found, with a snippet around it', async () => {
+  const { buildEngine, searchEngine } = await import('./engine');
+  const filler = 'The operator writes a plain sentence about their week. '.repeat(60);
+  assert.ok(filler.length > 2000);
+  const dir = docs({ 'how-it-works/why.md': `---\ntitle: Why\n---\n${filler}\n\nSafety outranks everything here.` });
+  const entries = await buildSearchIndex(dir);
+  const hits = searchEngine(buildEngine(entries), 'Safety');
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].path, '/how-it-works/why');
+  assert.match(hits[0].snippet, /Safety outranks/);
+});

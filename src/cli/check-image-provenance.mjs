@@ -39,6 +39,7 @@
 //   node scripts/check-image-provenance.mjs --json     # machine-readable summary
 import { readFileSync, writeFileSync, existsSync, readdirSync, mkdirSync } from "fs";
 import { join, resolve, relative, dirname } from "path";
+import { spawnSync } from "child_process";
 
 const args = process.argv.slice(2);
 const ROOT = resolve(args.find((a) => !a.startsWith("--")) || ".");
@@ -161,7 +162,23 @@ export function validateRecipe(recipe, relAsset) {
   return problems;
 }
 
-const images = walk(ROOT).map((p) => relative(ROOT, p).split("\\").join("/")).sort();
+/**
+ * The files git would publish under ROOT (tracked, or untracked and not ignored), as ROOT-relative
+ * paths, or null outside a git checkout. A gitignored image is local scratch (supersuit-wiki's
+ * video/out/ render output) that can never be committed or deployed, so it is never a provenance
+ * defect (docusaurus-preset-wiki#12). Outside git every image found is checked, as before.
+ */
+function publishable(root) {
+  const r = spawnSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "."], { cwd: root, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
+  if (r.status !== 0 || r.error) return null;
+  return new Set(r.stdout.split("\0").filter(Boolean));
+}
+
+const published = publishable(ROOT);
+const images = walk(ROOT)
+  .map((p) => relative(ROOT, p).split("\\").join("/"))
+  .filter((rel) => !published || published.has(rel))
+  .sort();
 const baseline = existsSync(BASELINE_FILE)
   ? new Set(JSON.parse(readFileSync(BASELINE_FILE, "utf8")).baseline ?? [])
   : new Set();

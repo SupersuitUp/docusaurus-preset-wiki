@@ -251,5 +251,31 @@ t("--accept DROPS an entry once its image has a real recipe", () => {
   rmSync(root, { recursive: true, force: true });
 });
 
+// docusaurus-preset-wiki#12: supersuit-wiki's video/out/ is gitignored scratch, and two
+// leftovers from an interrupted render failed the local prebuild although they can never be
+// committed or deployed. In a git checkout only what git would publish is checked.
+t("a gitignored image with no recipe is not a defect; the same image unignored still is", () => {
+  const root = wiki({ ".gitignore": "video/out/\n", "video/out/tap.png": PNG, "static/img/ok.png": PNG, "static/img/ok.png.recipe.json": ABU_DIALECT });
+  const init = spawnSync("git", ["init", "-q"], { cwd: root, encoding: "utf8" });
+  if (init.status !== 0) throw new Error(`git init failed: ${init.stderr}`);
+  const r = run(root);
+  if (r.code !== 0) throw new Error(`a gitignored scratch image failed the check:\n${r.out}`);
+  writeFileSync(join(root, ".gitignore"), "");
+  const r2 = run(root);
+  if (r2.code === 0 || !r2.out.includes("video/out/tap.png")) throw new Error(`an untracked, unignored image passed:\n${r2.out}`);
+  rmSync(root, { recursive: true, force: true });
+});
+
+t("a tracked image under an ignored folder is still checked", () => {
+  const root = wiki({ "video/out/kept.png": PNG });
+  const g = (...a) => spawnSync("git", a, { cwd: root, encoding: "utf8" });
+  g("init", "-q");
+  g("add", "video/out/kept.png");
+  writeFileSync(join(root, ".gitignore"), "video/out/\n");
+  const r = run(root);
+  if (r.code === 0) throw new Error(`a tracked image without a recipe passed because its folder is ignored:\n${r.out}`);
+  rmSync(root, { recursive: true, force: true });
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

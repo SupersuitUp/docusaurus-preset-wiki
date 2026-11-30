@@ -46,6 +46,8 @@ const HELP = `wiki hero <slug> --title "<words>" --labels "a|b|c|d" --beats "<be
   --labels          one label per panel, in order, pipe-separated (or repeat --label)
   --beats           one scene beat per panel, in order, pipe-separated (or repeat --beat,
                     or --beats-file <path> with one beat per line, or the beats as a second argument)
+  --alt <text>      the image's alt text, describing what the picture shows (default: the title and
+                    the labels; the beats never reach it, since they are a prompt)
   --prop <name>     a prop declared under hero.props in wiki.config.json (repeat)
   --prop <name>=<path>
                     an ad hoc prop photo for this page only, relative to the wiki root
@@ -78,7 +80,7 @@ function splitBeats(text) {
 /** argv (after the subcommand) to the inputs the run takes. Pure, so it is testable. */
 export function parseHeroArgs(argv) {
   const out = {
-    slug: undefined, title: undefined, beats: [], labels: [], props: [], adHocProps: {},
+    slug: undefined, title: undefined, alt: undefined, beats: [], labels: [], props: [], adHocProps: {},
     pack: undefined, layout: undefined, tier: undefined, page: undefined, publish: undefined,
     dryRun: false, readback: true, write: false, json: false, help: false,
   };
@@ -96,6 +98,7 @@ export function parseHeroArgs(argv) {
     else if (a === '--write') out.write = true;
     else if (a === '--json') out.json = true;
     else if (a === '--title') out.title = next();
+    else if (a === '--alt') out.alt = next();
     else if (a === '--beat') out.beats.push(next());
     else if (a === '--beats') out.beats.push(...splitBeats(next()));
     else if (a === '--beats-file') out.beats.push(...splitBeats(readFileSync(next(), 'utf8')));
@@ -144,12 +147,18 @@ export function selectProps(names, configured) {
 const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth'];
 const COUNTS = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
 
-/** The alt text: the strip described beat by beat with its lettering, so the page reads without the picture. */
-export function heroAlt({ title, labels, beats }) {
-  const n = beats.length;
+/**
+ * The alt text. `--alt` wins, verbatim. Otherwise the strip is described by the words actually
+ * IN the picture: its title and each panel's label. Never the beats: a beat is a prompt, with
+ * camera physics and a negation block ("ABSOLUTELY NOT: a denim jacket"), and the alt is read
+ * aloud by screen readers and ships in the page HTML (docusaurus-preset-wiki#5).
+ */
+export function heroAlt({ title, labels, beats, alt }) {
+  if (typeof alt === 'string' && alt.trim()) return alt.trim();
+  const n = Math.max(beats.length, labels.length);
   const count = COUNTS[n] ?? String(n);
-  const parts = beats.map((b, i) => `${ORDINALS[i] ? ORDINALS[i][0].toUpperCase() + ORDINALS[i].slice(1) : `Beat ${i + 1}`} beat, labeled "${labels[i]}": ${b}`);
-  return `${count}-panel strip titled ${title}. ${parts.join(' ')}`;
+  const parts = labels.map((l, i) => `${ORDINALS[i] ? ORDINALS[i][0].toUpperCase() + ORDINALS[i].slice(1) : `Panel ${i + 1}`} panel: "${l}".`);
+  return `${count}-panel strip titled ${title}. ${parts.join(' ')}`.trim();
 }
 
 const log = (...m) => console.error('[hero]', ...m);
@@ -189,7 +198,7 @@ export async function main(argv = process.argv.slice(2), root = process.cwd(), d
     props[name] = { refs: [...declared.refs, ...paths.map((p) => (isAbsolute(p) ? p : resolve(root, p)))], gate: declared.gate };
   }
   const compiled = compileHero({ pack: config.pack, config, title: args.title, labels: args.labels, beats: args.beats, props });
-  const alt = heroAlt({ title: args.title, labels: args.labels, beats: args.beats });
+  const alt = heroAlt({ title: args.title, labels: args.labels, beats: args.beats, alt: args.alt });
 
   if (args.dryRun) {
     let adapter = null;

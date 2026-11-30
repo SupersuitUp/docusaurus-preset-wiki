@@ -79,6 +79,24 @@ test('wiki hero --dry-run prints the compiled prompt, refs, strings and gate as 
   assert.ok(out.gate.includes('muted palette'));
 });
 
+// docusaurus-preset-wiki#5: the beats are a PROMPT (camera physics, "ABSOLUTELY NOT: a denim
+// jacket"), and the alt text was the beats verbatim, so a screen reader read the negation block
+// aloud and the page HTML shipped it. The alt now comes from --alt, or from the title and labels
+// (the words actually in the picture); a beat never reaches it.
+test('the alt text never carries the beats: --alt wins, else the title and labels', () => {
+  const { root, env } = site();
+  const negation = ['--beat', 'She types; the lid tilts AWAY from the camera. ABSOLUTELY NOT: a denim jacket.', '--beat', 'The notebook fills.'];
+  const page = ['--title', 'TWO BEATS', ...negation, '--label', 'A person opens the notebook', '--label', 'The notebook fills by itself'];
+  const plain = JSON.parse(run(root, env, 'hero', 'my-page', ...page, '--dry-run').stdout);
+  assert.doesNotMatch(plain.alt, /ABSOLUTELY NOT|camera|denim|notebook fills\./);
+  assert.match(plain.alt, /TWO BEATS/);
+  assert.match(plain.alt, /A person opens the notebook/);
+  assert.match(plain.alt, /The notebook fills by itself/);
+  const given = JSON.parse(run(root, env, 'hero', 'my-page', ...page, '--alt', 'A woman at a laptop, then a notebook full of writing.', '--dry-run').stdout);
+  assert.equal(given.alt, 'A woman at a laptop, then a notebook full of writing.');
+  assert.equal(parseHeroArgs(['x', '--alt', 'words']).alt, 'words');
+});
+
 test('a compile refusal reaches the terminal by message and exits 1', () => {
   const { root, env } = site();
   const r = run(root, env, 'hero', 'my-page', '--title', 'X', '--beat', 'A notebook on a surface.', '--beat', 'b', '--label', 'a', '--label', 'b', '--dry-run');

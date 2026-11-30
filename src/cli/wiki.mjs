@@ -71,6 +71,8 @@ const CHECKS = {
   admonitions: () => node('check-admonitions.mjs'),
   // Parses every doc as Docusaurus will, so `Done in <4 months.` fails here, not in the deploy (#2).
   mdx: () => node('check-mdx.mjs'),
+  // An instance's copied `.markdown table { display: table }` cancels the phone table rule (#10).
+  'table-css': () => node('check-table-css.mjs'),
   'ascii-diagrams': () => node('check-ascii-diagrams.mjs'),
   // --accept and --json are how the gate is adopted and read, so they must reach it.
   'page-graphics': () => node('check-page-graphics.mjs', ...rest.filter((a) => a.startsWith('--'))),

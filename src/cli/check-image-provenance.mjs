@@ -89,8 +89,21 @@ function walk(dir, out = []) {
  * existing: an empty object beside an image is worse than no file, because it reports the
  * asset as documented while answering none of the questions a sidecar exists to answer.
  */
+// A recipe that NAMES the hypercontext recipe standard is read by that standard's rules
+// (https://hypercontext.wiki/standards/recipe): a model is required only for the modes that run
+// one, so an import or a cutout is not refused for having no prompt. Under that URL an engine
+// also writes `made_by` / `from` / `tool` for `mode` / `derivedFrom` / `generator`; they are read
+// by what they mean, as the two older dialects are (docusaurus-preset-wiki#13).
+const HC_RECIPE = /^https:\/\/hypercontext\.wiki\/standards\/recipe(\/v\d+)?$/;
+const MODEL_MODES = new Set(["generate", "edit", "image-to-video"]);
+
 export function validateRecipe(recipe, relAsset) {
   const problems = [];
+  const standard = typeof recipe.standard === "string" && HC_RECIPE.test(recipe.standard);
+  if (standard) {
+    const from = Array.isArray(recipe.from) && recipe.from.length ? recipe.from : undefined;
+    recipe = { ...recipe, mode: recipe.mode ?? recipe.made_by, derivedFrom: recipe.derivedFrom ?? from, generator: recipe.generator ?? recipe.tool };
+  }
   const has = (k) => recipe[k] !== undefined && recipe[k] !== null && recipe[k] !== "";
   // TWO DIALECTS, BOTH REAL, AND THE GATE ACCEPTS EITHER. The first version of this function
   // invented a schema and then failed 72 correct recipes across two wikis with it. What the
@@ -142,6 +155,9 @@ export function validateRecipe(recipe, relAsset) {
     // generation is broken and the sidecar documents nothing.
     if (!has("derivedFrom")) problems.push('mode "derive" with no `derivedFrom` naming the source');
     if (!has("generator")) problems.push('mode "derive" with no `generator` naming what transformed it');
+  } else if (standard && mode && !MODEL_MODES.has(mode)) {
+    // A standard recipe whose mode runs no model: what wrote it is the claim to check.
+    if (!has("generator")) problems.push(`mode "${mode}" with no \`generator\` (or \`tool\`) naming what wrote it`);
   } else if (!first("model", "provider") && (has("params") || has("seed") || has("generator"))) {
     // A deterministic generator DREW it. Reproducibility is the claim, so the seed and the
     // parameters are what a reader needs and a prompt would be a fiction.

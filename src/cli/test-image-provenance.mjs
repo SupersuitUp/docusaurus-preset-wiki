@@ -277,5 +277,63 @@ t("a tracked image under an ignored folder is still checked", () => {
   rmSync(root, { recursive: true, force: true });
 });
 
+// A recipe that names the hypercontext recipe standard (https://hypercontext.wiki/standards/recipe)
+// is read by that standard's rules. An engine whose pictures a wiki copies in writes its derive
+// recipes with `made_by` / `from` / `tool` / `created` under that standard's URL, and the check
+// read them as a model recipe with no model, no prompt and no inputs, and refused the push.
+const HC = "https://hypercontext.wiki/standards/recipe/v1";
+const ENGINE_DERIVE = {
+  standard: HC, asset: "walk.png", made_by: "derive", from: ["refs/walk-raw.png"],
+  steps: ["cut out the background", "trim"], tool: "scripts/cutout.py",
+  created: "2026-12-01T00:00:00Z", sha256: "0".repeat(64),
+};
+
+t("a hypercontext-standard derive recipe written as made_by/from/tool/created passes", () => {
+  const root = wiki({ "static/img/walk.png": PNG, "static/img/walk.png.recipe.json": ENGINE_DERIVE });
+  const r = run(root);
+  if (r.code !== 0) throw new Error(`a recipe under the hypercontext standard was refused:\n${r.out}`);
+  rmSync(root, { recursive: true, force: true });
+});
+
+t("that dialect still has to name its source: made_by derive with no `from` is refused", () => {
+  const { from, ...noSource } = ENGINE_DERIVE;
+  const root = wiki({ "static/img/walk.png": PNG, "static/img/walk.png.recipe.json": noSource });
+  const r = run(root);
+  if (r.code === 0 || !/derivedFrom/.test(r.out)) throw new Error(`a derive recipe with no source passed:\n${r.out}`);
+  rmSync(root, { recursive: true, force: true });
+});
+
+t("a standard recipe in a mode with no model (an import) passes on generator + generatedAt", () => {
+  const root = wiki({
+    "static/img/shot.png": PNG,
+    "static/img/shot.png.recipe.json": { standard: "https://hypercontext.wiki/standards/recipe/v2", asset: "shot.png", mode: "import", generator: "import-asset", generatedAt: "2026-12-01T00:00:00Z" },
+  });
+  const r = run(root);
+  if (r.code !== 0) throw new Error(`a standard import recipe was refused:\n${r.out}`);
+  rmSync(root, { recursive: true, force: true });
+});
+
+t("a standard generate recipe with no prompt is still refused", () => {
+  const root = wiki({
+    "static/img/shot.png": PNG,
+    "static/img/shot.png.recipe.json": { standard: HC, asset: "shot.png", mode: "generate", generator: "adapter", provider: "openai", model: "gpt-image-2", inputs: [], generatedAt: "2026-12-01T00:00:00Z" },
+  });
+  const r = run(root);
+  if (r.code === 0 || !/no `prompt`/.test(r.out)) throw new Error(`a generate recipe with no prompt passed:\n${r.out}`);
+  rmSync(root, { recursive: true, force: true });
+});
+
+t("a copy recipe that wraps the upstream recipe whole passes", () => {
+  // The shape a wiki writes when it copies another repo's picture in unchanged: its own derive
+  // recipe naming the source at a commit, with the source's recipe kept inside as `upstream`.
+  const root = wiki({
+    "static/img/walk.png": PNG,
+    "static/img/walk.png.recipe.json": { mode: "derive", derivedFrom: "engine@abc123:assets/walk.png", generator: "scripts/sync.mjs: copied unchanged", timestamp: "2026-12-01T00:00:00Z", upstream: ENGINE_DERIVE },
+  });
+  const r = run(root);
+  if (r.code !== 0) throw new Error(`a wrapping copy recipe was refused:\n${r.out}`);
+  rmSync(root, { recursive: true, force: true });
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

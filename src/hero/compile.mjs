@@ -6,7 +6,8 @@
 // two-by-two grid law, the text law, the prop law), wording kept, shell dropped. They are the
 // house rules every wiki hero obeys whatever pack paints it:
 //
-//   layout   one image, N equal panels, cream gutters, no drawn borders, one world and one cast
+//   layout   one image, N equal panels, cream gutters, no drawn borders, one world and one cast;
+//            or, for a contrast (before and after), one image in two halves (layout "compare")
 //   text     a title bar across the top and one label band per panel, spelled exactly, nothing else
 //   props    a prop photo is passed AFTER the style refs and named as a prop, so the model copies
 //            the object and not the photograph; a prop's own gate lines join the read-back only
@@ -40,24 +41,31 @@ export function wikiGate({ layout, beats }) {
     'every face the camera sees from the front, three-quarter front or full profile has its visible eyes open and clearly drawn unless the person is plainly asleep; an eye there drawn closed, blank or hidden under hair or glare is a DEFECT. A person seen from behind or over the shoulder (the back of the head, or a lost profile showing at most a cheek and the edge of an eye) is not required to show their eyes and is never a DEFECT under this line',
     'no lettering beyond the declared strings; invented words on folders, screens or tags are a DEFECT',
     'a screen faces the person using it, never the viewer',
-    `exactly ${beats} panels, one per beat, no more and no fewer`,
-    layout === 'grid'
+    layout === 'compare' ? 'exactly two halves, left and right, one per side of the contrast, no more and no fewer' : `exactly ${beats} panels, one per beat, no more and no fewer`,
+    layout === 'compare'
+      ? 'the two halves sit side by side with a clean cream gutter and no drawn borders, the same cast in both, and the difference between them is the only thing that changes'
+      : layout === 'grid'
       ? 'the panels sit in a two-by-two grid, read left to right then top to bottom, with cream gutters and no drawn borders'
       : 'the panels sit in one horizontal row, read left to right, with cream gutters and no drawn borders',
   ];
 }
 
 function layoutLaw(layout, n) {
+  if (layout === 'compare') {
+    return 'ONE single image split down the middle into TWO halves, LEFT and RIGHT, a CONTRAST read at a glance: the left half is the before (muted, slightly grey-washed), the right half is the after (warm and bright). Separate them with a clean cream gutter, NO drawn borders and NO frame lines. Keep the SAME person and the SAME world in both halves, so the ONE thing that differs is the point of the picture.';
+  }
   if (layout === 'grid') {
     return `ONE single image divided into ${n} CLEAR PANELS of equal size, arranged as a GRID of two columns and two rows (top-left, top-right, bottom-left, bottom-right), read left to right and then top to bottom, separated by generous clean cream gutters both between the columns and between the rows, with NO drawn borders and NO frame lines. Each panel is one BEAT of the same argument and they read in order as a sequence. Each beat shows the CONSEQUENCE of the one before rather than restating it. Keep ONE consistent world and ONE consistent cast across every panel, so the grid reads as a progression rather than ${n} unrelated pictures.`;
   }
   return `ONE single image divided into ${n} CLEAR PANELS of equal size, arranged left to right in a horizontal row, separated by generous clean cream gutters with NO drawn borders and NO frame lines. Each panel is one BEAT of the same argument and they read in order as a sequence. Beat two shows the CONSEQUENCE of beat one rather than restating it. Keep ONE consistent world and ONE consistent cast across every panel, so the strip reads as a progression rather than ${n} unrelated pictures.`;
 }
 
-function textLaw(title, labels) {
+function textLaw(title, labels, layout) {
   const pretty = labels.map((l) => `"${l}"`).join(', ');
-  const labelLaw = ` Label the panels, in order, with these exact words: ${pretty}. Each label sits in a small clean band at the top of its own panel.`;
-  return `TEXT, and it must be SPELLED EXACTLY AS WRITTEN HERE, with no invented words and no extra sentences anywhere in the image: a TITLE BAR across the very top of the whole image reading "${title}" in bold, chunky, hand-inked capitals.${labelLaw} That title and those labels are the ONLY text permitted. No body copy, no paragraphs, no sentences, no speech bubbles, no captions under the panels, no UI chrome, no menus, no watermarks, no signature. Any lettering must be large, high contrast and effortlessly legible at a glance; a reader who sees only this image should understand the point without reading anything else.`;
+  const labelLaw = layout === 'compare'
+    ? ` Under each half, letter one plain sentence, left then right, with these exact words: ${pretty}. Each sentence sits in a clean band under its own half.`
+    : ` Label the panels, in order, with these exact words: ${pretty}. Each label sits in a small clean band at the top of its own panel.`;
+  return `TEXT, and it must be SPELLED EXACTLY AS WRITTEN HERE, with no invented words and no extra sentences anywhere in the image: a TITLE BAR across the very top of the whole image reading "${title}" in bold, chunky, hand-inked capitals.${labelLaw} That title and those labels are the ONLY text permitted. No body copy, no paragraphs, no sentences, no speech bubbles, no UI chrome, no menus, no watermarks, no signature. Any lettering must be large, high contrast and effortlessly legible at a glance; a reader who sees only this image should understand the point without reading anything else.`;
 }
 
 function propLaw(props) {
@@ -136,11 +144,12 @@ export function compileHero({ pack, config, title, labels, beats, props: rawProp
   if (!pack || typeof pack !== 'object') throw new Error('compileHero needs a loaded style pack');
   if (!config || typeof config !== 'object') throw new Error('compileHero needs the hero config');
   const layout = config.layout ?? 'grid';
-  if (!['row', 'grid'].includes(layout)) throw new Error(`layout must be row or grid, got ${JSON.stringify(layout)}`);
+  if (!['row', 'grid', 'compare'].includes(layout)) throw new Error(`layout must be row, grid or compare, got ${JSON.stringify(layout)}`);
   validateSize(config.size ?? '2560x1440');
 
   if (!Array.isArray(beats) || beats.length < 2) throw new Error('a hero is a strip of at least 2 beats; pass one scene string per panel');
   if (beats.some((b) => typeof b !== 'string' || !b.trim())) throw new Error('every beat must be a non-empty scene string');
+  if (layout === 'compare' && beats.length !== 2) throw new Error(`a compare hero holds exactly two sides (before and after), got ${beats.length}; use layout "row" for a sequence`);
   if (layout === 'grid' && beats.length !== 4) throw new Error(`a grid hero holds exactly four beats (two columns by two rows), got ${beats.length}; use layout "row" for another count`);
   for (const [i, b] of beats.entries()) {
     const hit = BANNED_SCENE_WORD.exec(b);
@@ -190,16 +199,18 @@ export function compileHero({ pack, config, title, labels, beats, props: rawProp
   ];
   const rules = standingRules(pack.pairings);
   if (rules) sections.push(rules);
-  sections.push(`The scene, beat by beat:\n${beats.map((b, i) => `${i + 1}. ${b}`).join('\n')}`);
+  sections.push(layout === 'compare'
+    ? `LEFT half: ${beats[0]}\nRIGHT half: ${beats[1]}`
+    : `The scene, beat by beat:\n${beats.map((b, i) => `${i + 1}. ${b}`).join('\n')}`);
   if (propNames.length) sections.push(propLaw(props));
-  sections.push(textLaw(title, labels));
+  sections.push(textLaw(title, labels, layout));
   const neg = negatives(pack.rejectedPoles ?? []);
   if (neg) sections.push(neg);
   const prompt = sections.join('\n\n');
 
   const strings = [
     { text: title, placement: 'title-bar' },
-    ...labels.map((text, i) => ({ text, placement: `panel-${i + 1}-label` })),
+    ...labels.map((text, i) => ({ text, placement: `${layout === 'compare' ? 'half' : 'panel'}-${i + 1}-label` })),
   ];
 
   const gate = dedupe([

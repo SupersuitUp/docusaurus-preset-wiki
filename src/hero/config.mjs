@@ -18,7 +18,8 @@ export const HERO_DEFAULTS = Object.freeze({
   outputDir: 'static/img/illustrations',
 });
 
-const LAYOUTS = ['row', 'grid'];
+// compare: one image in two halves for a contrast (before and after), supersuit-repos wiki preset 2026-12-15.
+const LAYOUTS = ['row', 'grid', 'compare'];
 /** `best` renders at the wiki's own model, quality and size; `fast` is the cheaper draft tier. */
 export const TIERS_ALLOWED = ['best', 'fast'];
 

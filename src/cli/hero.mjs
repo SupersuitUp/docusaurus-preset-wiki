@@ -3,7 +3,7 @@
 //
 //   wiki hero <slug> --title "WORDS ACROSS THE TOP" --labels "one|two|three|four" \
 //     --beats "<beat>|<beat>|<beat>|<beat>"        (or --beats-file <path>, or one --beat per panel)
-//     [--pack id] [--layout grid|row] [--tier best|fast] [--prop name[=path]]...
+//     [--pack id] [--layout grid|row|compare] [--tier best|fast] [--prop name[=path]]...
 //     [--dry-run] [--no-readback] [--publish <png>] [--write] [--page <path>] [--json]
 //
 // compile -> render -> read back -> (re-roll with the defects as corrections, up to three
@@ -52,7 +52,7 @@ const HELP = `wiki hero <slug> --title "<words>" --labels "a|b|c|d" --beats "<be
   --prop <name>=<path>
                     an ad hoc prop photo for this page only, relative to the wiki root
   --pack <id|path>  use this Style Pack instead of hero.stylePack
-  --layout grid|row override hero.layout (a grid takes exactly four beats)
+  --layout grid|row|compare override hero.layout (a grid takes exactly four beats; compare takes two sides of one contrast)
   --tier best|fast  best is hero.model at hero.quality and hero.size; fast is ${TIERS.fast.model} at ${TIERS.fast.quality}, ${TIERS.fast.size}
                     (default: hero.tier in wiki.config.json, else best)
   --dry-run         print the compiled prompt, refs, strings and gate as JSON; no API call
@@ -117,7 +117,7 @@ export function parseHeroArgs(argv) {
     } else if (a === '--pack') out.pack = next();
     else if (a === '--layout') {
       out.layout = next();
-      if (!['row', 'grid'].includes(out.layout)) throw new Error(`--layout must be row or grid, got ${out.layout}`);
+      if (!['row', 'grid', 'compare'].includes(out.layout)) throw new Error(`--layout must be row, grid or compare, got ${out.layout}`);
     } else if (a === '--tier') {
       out.tier = next();
       if (!Object.hasOwn(TIERS, out.tier)) throw new Error(`--tier must be best or fast, got ${out.tier}`);

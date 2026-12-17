@@ -266,6 +266,31 @@ t("a gitignored image with no recipe is not a defect; the same image unignored s
   rmSync(root, { recursive: true, force: true });
 });
 
+// docusaurus-preset-wiki#15: the same defect in its full shape, 860 render outputs under a
+// Remotion project's OWN video/.gitignore (out/, scenes/renders/, public/assets/), not the root
+// one. A nested .gitignore must be honored exactly as the root one is.
+t("images ignored by a nested video/.gitignore are skipped; an unignored sibling is still checked", () => {
+  const root = wiki({
+    "video/.gitignore": "out/\nscenes/renders/\npublic/assets/\n",
+    "video/out/frame-001.png": PNG,
+    "video/scenes/renders/scene-1.png": PNG,
+    "video/public/assets/bg.jpg": PNG,
+    "video/public/logo.png": PNG,
+    "static/img/ok.png": PNG, "static/img/ok.png.recipe.json": ABU_DIALECT,
+  });
+  const init = spawnSync("git", ["init", "-q"], { cwd: root, encoding: "utf8" });
+  if (init.status !== 0) throw new Error(`git init failed: ${init.stderr}`);
+  const r = run(root);
+  const flagged = (r.out.match(/MISSING   /g) || []).length;
+  if (flagged !== 1 || !r.out.includes("video/public/logo.png")) {
+    throw new Error(`expected exactly the unignored video/public/logo.png flagged, got ${flagged}:\n${r.out}`);
+  }
+  for (const p of ["video/out/frame-001.png", "video/scenes/renders/scene-1.png", "video/public/assets/bg.jpg"]) {
+    if (r.out.includes(p)) throw new Error(`a nested-gitignored image was checked: ${p}\n${r.out}`);
+  }
+  rmSync(root, { recursive: true, force: true });
+});
+
 t("a tracked image under an ignored folder is still checked", () => {
   const root = wiki({ "video/out/kept.png": PNG });
   const g = (...a) => spawnSync("git", a, { cwd: root, encoding: "utf8" });

@@ -172,3 +172,27 @@ test('installHooks writes the settle into post-commit, once, beside an existing 
   assert.ok(statSync(join(root, '.git/hooks/post-commit')).mode & 0o111, 'executable');
   assert.ok(settleBlock('wiki/').includes('f="wiki/src/data/changelog-events.json"'), 'a wiki in a subdirectory names its own snapshot');
 });
+
+test('a commit from a linked worktree stages the snapshot inside the wiki\'s own subfolder', () => {
+  const r = mkdtempSync(join(tmpdir(), 'hooks-wt-'));
+  const run = (cwd, ...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...a], { cwd, encoding: 'utf8' });
+  const shim = (root) => {
+    mkdirSync(join(root, 'wiki/node_modules/.bin'), { recursive: true });
+    writeFileSync(join(root, 'wiki/node_modules/.bin/wiki'), '#!/bin/sh\necho \'{"n":1}\' > src/data/changelog-events.json\ngit add -- src/data/changelog-events.json\n');
+    chmodSync(join(root, 'wiki/node_modules/.bin/wiki'), 0o755);
+  };
+  run(r, 'init', '-q', '-b', 'main');
+  mkdirSync(join(r, 'wiki/src/data'), { recursive: true });
+  writeFileSync(join(r, 'wiki/src/data/changelog-events.json'), '{"n":0}\n');
+  writeFileSync(join(r, 'wiki/a.md'), 'a\n'); writeFileSync(join(r, '.gitignore'), 'node_modules\n');
+  run(r, 'add', '.'); run(r, 'commit', '-qm', 'base');
+  assert.equal(installHooks({ root: join(r, 'wiki'), log: () => {} }), 0);
+  const wt = join(r, 'node_modules-wt');
+  run(r, 'worktree', 'add', '-q', '-b', 'side', wt); shim(wt); shim(r);
+  for (const root of [wt, r]) {
+    writeFileSync(join(root, 'wiki/a.md'), `changed in ${root}\n`);
+    writeFileSync(join(root, 'wiki/src/data/changelog-events.json'), '{"n":0}\n');
+    run(root, 'commit', '-qm', 'page', '--', 'wiki/a.md');
+    assert.deepEqual(run(root, 'show', '--name-only', '--format=', 'HEAD').trim().split('\n').sort(), ['wiki/a.md', 'wiki/src/data/changelog-events.json'], root);
+  }
+});

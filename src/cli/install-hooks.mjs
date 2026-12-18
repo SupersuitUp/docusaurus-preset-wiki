@@ -21,7 +21,10 @@ export const END = '# <<< @supersuit/docusaurus-preset-wiki refresh-dates <<<';
 
 /** The lines this package owns inside the hook. `prefix` is the wiki's path under the repo root ('' when it is the root). */
 export function hookBlock(prefix = '') {
-  const cd = prefix ? `cd "${prefix.replace(/\/$/, '')}" || exit 0` : ':';
+  // In a linked worktree git runs the hook with GIT_DIR set and GIT_WORK_TREE unset, and then takes the
+  // current folder as the top of the tree. A hook starts at the top, so name it before leaving it: without
+  // this, `git add` from the wiki's subfolder staged the snapshot at the repo root (2026-12-18).
+  const cd = prefix ? `[ -z "$GIT_DIR" ] || export GIT_WORK_TREE="\${GIT_WORK_TREE:-$PWD}"\ncd "${prefix.replace(/\/$/, '')}" || exit 0` : ':';
   return [
     BEGIN,
     '# Refresh the page-dates snapshot from full git history and stage it, so every',
